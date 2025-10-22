@@ -1,16 +1,26 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Search, Wrench, Briefcase, Hammer, Home, Scale, Car } from "lucide-react";
+import { Search, Wrench, Briefcase, Hammer, Home, Scale, Car, Lightbulb, Droplet, Wind, Calculator, Paintbrush, TreePine, Hammer as Construction, Heart, Camera, BookOpen, Shield, Baby } from "lucide-react";
 import heroImage from "@assets/generated_images/Woman_shaking_hands_with_service_provider_66d39d75.png";
 
 const SERVICE_TYPES = [
-  { value: "plumber", label: "Plumber", icon: Wrench },
   { value: "lawyer", label: "Lawyer", icon: Scale },
-  { value: "electrician", label: "Electrician", icon: Briefcase },
+  { value: "plumber", label: "Plumber", icon: Wrench },
+  { value: "electrician", label: "Electrician", icon: Lightbulb },
+  { value: "accountant", label: "Accountant", icon: Calculator },
   { value: "contractor", label: "Contractor", icon: Hammer },
+  { value: "hvac", label: "HVAC Technician", icon: Wind },
   { value: "roofer", label: "Roofer", icon: Home },
   { value: "mechanic", label: "Mechanic", icon: Car },
+  { value: "painter", label: "Painter", icon: Paintbrush },
+  { value: "landscaper", label: "Landscaper", icon: TreePine },
+  { value: "carpenter", label: "Carpenter", icon: Construction },
+  { value: "doctor", label: "Doctor", icon: Heart },
+  { value: "photographer", label: "Photographer", icon: Camera },
+  { value: "tutor", label: "Tutor", icon: BookOpen },
+  { value: "insurance", label: "Insurance Agent", icon: Shield },
+  { value: "childcare", label: "Childcare Provider", icon: Baby },
 ];
 
 export function HeroSearch() {
@@ -53,25 +63,23 @@ export function HeroSearch() {
           Connect with vetted professionals in your area. Your data is never sold.
         </p>
 
-        <div className="max-w-4xl mx-auto bg-background/95 backdrop-blur-sm p-8 rounded-lg shadow-2xl">
-          <div className="grid md:grid-cols-2 gap-4 mb-6">
-            <div>
-              <label className="block text-sm font-medium mb-2 text-left">Your Zip Code</label>
+        <div className="max-w-4xl mx-auto bg-background p-8 rounded-lg shadow-2xl">
+          <div className="flex gap-4 mb-6 flex-wrap lg:flex-nowrap">
+            <div className="flex-1 min-w-[200px]">
               <Input
                 type="text"
-                placeholder="Enter zip code"
+                placeholder="Zip Code"
                 value={zipCode}
                 onChange={(e) => setZipCode(e.target.value)}
                 className="h-12 text-lg"
                 data-testid="input-zipcode"
               />
             </div>
-            <div className="relative">
-              <label className="block text-sm font-medium mb-2 text-left">Service Type</label>
+            <div className="relative flex-1 min-w-[200px]">
               <div className="relative">
                 <Input
                   type="text"
-                  placeholder="e.g., Plumber, Lawyer..."
+                  placeholder="Service (e.g., Plumber, Lawyer...)"
                   value={serviceType}
                   onChange={(e) => handleServiceTypeChange(e.target.value)}
                   onFocus={() => setShowDropdown(true)}
@@ -95,17 +103,36 @@ export function HeroSearch() {
                 )}
               </div>
             </div>
+            <Button
+              size="lg"
+              className="h-12 px-8 text-lg"
+              onClick={handleSearch}
+              data-testid="button-search"
+            >
+              <Search className="mr-2 h-5 w-5" />
+              Search
+            </Button>
           </div>
 
-          <Button
-            size="lg"
-            className="w-full md:w-auto px-12 h-12 text-lg"
-            onClick={handleSearch}
-            data-testid="button-search"
-          >
-            <Search className="mr-2 h-5 w-5" />
-            Find Providers
-          </Button>
+          <div className="border-t pt-6">
+            <p className="text-sm text-muted-foreground mb-3">Popular Services:</p>
+            <div className="flex flex-wrap gap-2">
+              {["Lawyer", "Plumber", "Electrician", "Accountant", "HVAC Technician", "Contractor"].map((service) => (
+                <Button
+                  key={service}
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setServiceType(service);
+                    setShowDropdown(false);
+                  }}
+                  data-testid={`button-popular-${service.toLowerCase()}`}
+                >
+                  {service}
+                </Button>
+              ))}
+            </div>
+          </div>
         </div>
 
         <div className="mt-12 flex flex-wrap justify-center gap-8 text-primary-foreground">
