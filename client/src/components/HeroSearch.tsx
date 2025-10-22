@@ -63,7 +63,7 @@ export function HeroSearch() {
           Connect with vetted professionals in your area. Your data is never sold.
         </p>
 
-        <div className="max-w-5xl mx-auto bg-foreground/80 backdrop-blur-sm p-8 rounded-lg shadow-2xl">
+        <div className="max-w-5xl mx-auto bg-black/40 backdrop-blur-sm p-8 rounded-lg shadow-2xl">
           <div className="flex gap-4 mb-6 flex-wrap lg:flex-nowrap">
             <div className="flex-1 min-w-[200px]">
               <Input
@@ -115,7 +115,7 @@ export function HeroSearch() {
           </div>
 
           <div className="mt-8">
-            <div className="flex items-center gap-3 mb-4 flex-wrap">
+            <div className="flex items-center justify-center gap-3 mb-4 flex-wrap">
               <span className="text-white/90 font-medium">Popular:</span>
               {["Lawyer", "Plumber", "Electrician", "Accountant"].map((service) => (
                 <button
@@ -135,9 +135,21 @@ export function HeroSearch() {
         </div>
 
         <div className="mt-8 text-center">
-          <p className="text-primary-foreground text-lg font-medium">
+          <p className="text-primary-foreground text-lg font-medium mb-8">
             Your data is never sold. All service providers are real, vetted, and available to serve you.
           </p>
+        </div>
+
+        <div className="max-w-3xl mx-auto bg-card p-8 rounded-lg shadow-lg border">
+          <div className="text-center">
+            <h3 className="text-2xl font-bold mb-4">Are you a Service Provider?</h3>
+            <p className="text-muted-foreground mb-6">
+              Join our network and connect with customers in your area. Simple pricing at $50/month per zip code.
+            </p>
+            <Button size="lg" asChild data-testid="button-provider-registration">
+              <a href="/register">Register Your Business</a>
+            </Button>
+          </div>
         </div>
       </div>
     </div>

@@ -6,7 +6,7 @@ export function Footer() {
       <div className="container mx-auto px-4 py-12">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
           <div>
-            <h3 className="font-semibold text-lg mb-4">TrustedMatch</h3>
+            <h3 className="font-semibold text-lg mb-4">I Need A...</h3>
             <p className="text-sm text-muted-foreground leading-relaxed">
               Connecting communities with trusted services since 2025
             </p>

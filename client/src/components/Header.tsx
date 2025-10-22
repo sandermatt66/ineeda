@@ -14,9 +14,9 @@ export function Header() {
           <Link href="/" className="flex items-center gap-2">
             <div className="flex items-center gap-2">
               <div className="h-8 w-8 rounded-md bg-primary flex items-center justify-center">
-                <span className="text-primary-foreground font-bold text-lg">T</span>
+                <span className="text-primary-foreground font-bold text-lg">I</span>
               </div>
-              <span className="font-bold text-xl">TrustedMatch</span>
+              <span className="font-bold text-xl">I Need A...</span>
             </div>
           </Link>
 
