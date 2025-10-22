@@ -85,7 +85,7 @@ export function HeroSearch() {
           Connect with vetted professionals in your area. Your data is never sold.
         </p>
 
-        <div className="max-w-5xl mx-auto bg-black/40 backdrop-blur-sm p-8 rounded-lg shadow-2xl">
+        <div className="max-w-5xl mx-auto bg-black/30 backdrop-blur-sm p-8 rounded-lg shadow-2xl">
           <div className="flex gap-4 mb-6 flex-wrap lg:flex-nowrap">
             <div className="flex-1 min-w-[200px]">
               <Input
@@ -146,7 +146,7 @@ export function HeroSearch() {
                     setServiceType(service);
                     setShowDropdown(false);
                   }}
-                  className="px-5 py-2 bg-white/90 hover:bg-white text-foreground rounded-full text-sm font-medium hover-elevate active-elevate-2"
+                  className="px-5 py-2 bg-white/20 hover:bg-white/30 text-white rounded-full text-sm font-medium hover-elevate active-elevate-2"
                   data-testid={`button-popular-${service.toLowerCase()}`}
                 >
                   {service}
