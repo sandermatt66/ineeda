@@ -63,15 +63,15 @@ export function HeroSearch() {
           Connect with vetted professionals in your area. Your data is never sold.
         </p>
 
-        <div className="max-w-4xl mx-auto bg-background p-8 rounded-lg shadow-2xl">
+        <div className="max-w-5xl mx-auto bg-foreground/80 backdrop-blur-sm p-8 rounded-lg shadow-2xl">
           <div className="flex gap-4 mb-6 flex-wrap lg:flex-nowrap">
             <div className="flex-1 min-w-[200px]">
               <Input
                 type="text"
-                placeholder="Zip Code"
+                placeholder="Enter ZIP code"
                 value={zipCode}
                 onChange={(e) => setZipCode(e.target.value)}
-                className="h-12 text-lg"
+                className="h-14 text-lg bg-white dark:bg-white text-foreground dark:text-foreground border-0"
                 data-testid="input-zipcode"
               />
             </div>
@@ -79,11 +79,11 @@ export function HeroSearch() {
               <div className="relative">
                 <Input
                   type="text"
-                  placeholder="Service (e.g., Plumber, Lawyer...)"
+                  placeholder="Select service type..."
                   value={serviceType}
                   onChange={(e) => handleServiceTypeChange(e.target.value)}
                   onFocus={() => setShowDropdown(true)}
-                  className="h-12 text-lg"
+                  className="h-14 text-lg bg-white dark:bg-white text-foreground dark:text-foreground border-0"
                   data-testid="input-service-type"
                 />
                 {showDropdown && filteredServices.length > 0 && (
@@ -105,7 +105,7 @@ export function HeroSearch() {
             </div>
             <Button
               size="lg"
-              className="h-12 px-8 text-lg"
+              className="h-14 px-10 text-lg bg-[#1e40af] hover:bg-[#1e3a8a] dark:bg-[#1e40af] dark:hover:bg-[#1e3a8a]"
               onClick={handleSearch}
               data-testid="button-search"
             >
@@ -114,46 +114,30 @@ export function HeroSearch() {
             </Button>
           </div>
 
-          <div className="border-t pt-6">
-            <p className="text-sm text-muted-foreground mb-3">Popular Services:</p>
-            <div className="flex flex-wrap gap-2">
-              {["Lawyer", "Plumber", "Electrician", "Accountant", "HVAC Technician", "Contractor"].map((service) => (
-                <Button
+          <div className="mt-8">
+            <div className="flex items-center gap-3 mb-4 flex-wrap">
+              <span className="text-white/90 font-medium">Popular:</span>
+              {["Lawyer", "Plumber", "Electrician", "Accountant"].map((service) => (
+                <button
                   key={service}
-                  variant="outline"
-                  size="sm"
                   onClick={() => {
                     setServiceType(service);
                     setShowDropdown(false);
                   }}
+                  className="px-5 py-2 bg-white/90 hover:bg-white text-foreground rounded-full text-sm font-medium hover-elevate active-elevate-2"
                   data-testid={`button-popular-${service.toLowerCase()}`}
                 >
                   {service}
-                </Button>
+                </button>
               ))}
             </div>
           </div>
         </div>
 
-        <div className="mt-12 flex flex-wrap justify-center gap-8 text-primary-foreground">
-          <div className="flex items-center gap-2">
-            <div className="h-6 w-6 rounded-full bg-chart-2 flex items-center justify-center">
-              <span className="text-white text-xs">✓</span>
-            </div>
-            <span className="text-sm font-medium">Never Sell Your Data</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="h-6 w-6 rounded-full bg-chart-2 flex items-center justify-center">
-              <span className="text-white text-xs">✓</span>
-            </div>
-            <span className="text-sm font-medium">100% Vetted Providers</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="h-6 w-6 rounded-full bg-chart-2 flex items-center justify-center">
-              <span className="text-white text-xs">✓</span>
-            </div>
-            <span className="text-sm font-medium">Real Local Businesses</span>
-          </div>
+        <div className="mt-8 text-center">
+          <p className="text-primary-foreground text-lg font-medium">
+            Your data is never sold. All service providers are real, vetted, and available to serve you.
+          </p>
         </div>
       </div>
     </div>
