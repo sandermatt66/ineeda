@@ -1,6 +1,6 @@
 import searchIcon from "@assets/serviceseek icon_1761152449818.png";
-import matchIcon from "@assets/download_1761167753494.png";
-import connectIcon from "@assets/download (2)_1761168173597.png";
+import matchIcon from "@assets/provider icon.png";
+import connectIcon from "@assets/chat icon.png";
 
 export function HowItWorks() {
   const steps = [
