@@ -85,7 +85,7 @@ export function HeroSearch() {
           Connect with vetted professionals in your area. Your data is never sold.
         </p>
 
-        <div className="max-w-5xl mx-auto bg-black/60 backdrop-blur-sm p-8 rounded-lg shadow-2xl">
+        <div className="max-w-5xl mx-auto bg-black/40 backdrop-blur-sm p-8 rounded-lg shadow-2xl">
           <div className="flex gap-4 mb-6 flex-wrap lg:flex-nowrap">
             <div className="flex-1 min-w-[200px]">
               <Input
