@@ -1,5 +1,6 @@
-import { User, MessageCircle } from "lucide-react";
+import { MessageCircle } from "lucide-react";
 import searchIcon from "@assets/serviceseek icon_1761152449818.png";
+import matchIcon from "@assets/download_1761167753494.png";
 
 export function HowItWorks() {
   const steps = [
@@ -12,12 +13,12 @@ export function HowItWorks() {
       iconClass: "",
     },
     {
-      icon: User,
-      image: null,
+      icon: null,
+      image: matchIcon,
       title: "Match",
       description: "We show you verified providers in your area",
-      bgClass: "bg-blue-500",
-      iconClass: "text-white",
+      bgClass: "",
+      iconClass: "",
     },
     {
       icon: MessageCircle,

@@ -49,7 +49,7 @@ export function Footer() {
         </div>
 
         <div className="mt-8 pt-8 border-t text-center text-sm text-muted-foreground">
-          © 2025 TrustedMatch. All rights reserved.
+          © 2024 I Need A is a service of Mint Ventures, Inc. All rights reserved.
         </div>
       </div>
     </footer>
