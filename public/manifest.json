@@ -1,6 +1,6 @@
 {
-  "name": "TrustedMatch - Service Provider Matching",
-  "short_name": "TrustedMatch",
+  "name": "I Need A... - Service Provider Matching",
+  "short_name": "I Need A",
   "description": "Connect with verified local service providers",
   "start_url": "/",
   "display": "standalone",
