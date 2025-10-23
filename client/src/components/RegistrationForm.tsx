@@ -99,58 +99,105 @@ export function RegistrationForm() {
     });
   };
 
-  const addZipCode = async () => {
-    if (!currentZip || !activeServiceId) return;
+  const addZipCode = async (zipCodeToAdd?: string, serviceIdToAdd?: number) => {
+    const zipCode = zipCodeToAdd || currentZip;
+    const serviceId = serviceIdToAdd || activeServiceId;
+    
+    if (!zipCode || !serviceId) return;
 
-    const serviceData = serviceZipCodes.find(s => s.serviceId === activeServiceId);
+    const serviceData = serviceZipCodes.find(s => s.serviceId === serviceId);
     if (!serviceData) return;
 
     // Validate zip code length
-    if (currentZip.length !== 5) {
-      setZipCodeErrors({ [activeServiceId]: "Zip code must be 5 digits" });
+    if (zipCode.length !== 5) {
+      if (!zipCodeToAdd) {
+        setZipCodeErrors({ [serviceId]: "Zip code must be 5 digits" });
+      }
       return;
     }
 
     // Check if already added
-    if (serviceData.zipCodes.includes(currentZip)) {
-      setZipCodeErrors({ [activeServiceId]: "Zip code already added" });
+    if (serviceData.zipCodes.includes(zipCode)) {
+      if (!zipCodeToAdd) {
+        setZipCodeErrors({ [serviceId]: "Zip code already added" });
+      }
       return;
     }
 
     // Check max 9 per service
     if (serviceData.zipCodes.length >= 9) {
-      setZipCodeErrors({ [activeServiceId]: "Maximum 9 zip codes per service" });
+      if (!zipCodeToAdd) {
+        setZipCodeErrors({ [serviceId]: "Maximum 9 zip codes per service" });
+      }
       return;
     }
 
     // Check capacity (max 3 providers per service per zip)
     try {
-      const response = await fetch(`/api/check-zip-capacity?zipCode=${currentZip}&serviceId=${activeServiceId}`);
+      const response = await fetch(`/api/check-zip-capacity?zipCode=${zipCode}&serviceId=${serviceId}`);
       const data = await response.json();
 
       if (data.isFull) {
-        setZipCodeErrors({
-          [activeServiceId]: `Zip code ${currentZip} is at capacity. You've been added to the waitlist.`
-        });
-        // Add to waitlist
-        await fetch('/api/waitlist', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ zipCode: currentZip, serviceId: activeServiceId })
-        });
+        if (!zipCodeToAdd) {
+          setZipCodeErrors({
+            [serviceId]: `Zip code ${zipCode} is at capacity. You've been added to the waitlist.`
+          });
+          // Add to waitlist
+          await fetch('/api/waitlist', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ zipCode, serviceId })
+          });
+        }
         return;
       }
 
       // Add zip code
       setServiceZipCodes(prev => prev.map(s =>
-        s.serviceId === activeServiceId
-          ? { ...s, zipCodes: [...s.zipCodes, currentZip] }
+        s.serviceId === serviceId
+          ? { ...s, zipCodes: [...s.zipCodes, zipCode] }
           : s
       ));
-      setCurrentZip("");
+      
+      // Only clear currentZip if adding from the current active service
+      if (!zipCodeToAdd && !serviceIdToAdd) {
+        setCurrentZip("");
+      }
       setZipCodeErrors({});
     } catch (error) {
-      setZipCodeErrors({ [activeServiceId]: "Error checking zip code availability" });
+      if (!zipCodeToAdd) {
+        setZipCodeErrors({ [serviceId]: "Error checking zip code availability" });
+      }
+    }
+  };
+
+  const copyToAllServices = async () => {
+    if (!activeServiceId) return;
+    
+    const sourceService = serviceZipCodes.find(s => s.serviceId === activeServiceId);
+    if (!sourceService || sourceService.zipCodes.length === 0) return;
+
+    // Copy zip codes to all other services
+    for (const targetService of serviceZipCodes) {
+      if (targetService.serviceId === activeServiceId) continue;
+      
+      for (const zipCode of sourceService.zipCodes) {
+        if (!targetService.zipCodes.includes(zipCode) && targetService.zipCodes.length < 9) {
+          await addZipCode(zipCode, targetService.serviceId);
+        }
+      }
+    }
+
+    toast({
+      title: "Zip codes copied",
+      description: `Zip codes from ${sourceService.serviceName} have been copied to other services.`,
+    });
+  };
+
+  const handleZipCodeKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      addZipCode();
     }
   };
 
@@ -164,7 +211,7 @@ export function RegistrationForm() {
 
   // Calculate total zip codes across all services
   const totalZipCodes = serviceZipCodes.reduce((sum, s) => sum + s.zipCodes.length, 0);
-  const monthlyCost = totalZipCodes * 50;
+  const monthlyCost = totalZipCodes * 25;
 
   // Promotional pricing: 6 months free over 1 year (Q1 free, Q2 paid, Q3 free, Q4 paid)
   const promotionalAnnualCost = monthlyCost * 6; // Only pay for 6 months
@@ -357,18 +404,31 @@ export function RegistrationForm() {
                         setActiveServiceId(serviceData.serviceId);
                         setCurrentZip(e.target.value.replace(/\D/g, '').slice(0, 5));
                       }}
-                      placeholder="Enter 5-digit zip code"
+                      onKeyPress={handleZipCodeKeyPress}
+                      placeholder="Enter 5-digit zip code (press Enter to add)"
                       maxLength={5}
                       data-testid={`input-zipcode-${serviceData.serviceName.toLowerCase()}`}
                     />
                     <Button
-                      onClick={addZipCode}
+                      onClick={() => addZipCode()}
                       disabled={!currentZip || activeServiceId !== serviceData.serviceId || serviceData.zipCodes.length >= 9}
                       data-testid={`button-add-zipcode-${serviceData.serviceName.toLowerCase()}`}
                     >
                       <Plus className="h-4 w-4" />
                     </Button>
                   </div>
+
+                  {serviceZipCodes.length > 1 && serviceData.zipCodes.length > 0 && activeServiceId === serviceData.serviceId && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={copyToAllServices}
+                      className="w-full"
+                      data-testid={`button-copy-to-all-${serviceData.serviceName.toLowerCase()}`}
+                    >
+                      Copy these zip codes to all services
+                    </Button>
+                  )}
 
                   {zipCodeErrors[serviceData.serviceId] && (
                     <Alert variant="destructive">
@@ -409,7 +469,7 @@ export function RegistrationForm() {
                 <span className="text-2xl font-bold text-primary">${monthlyCost}/month</span>
               </div>
               <p className="text-sm text-muted-foreground">
-                $50 per zip code × {totalZipCodes} zip codes across {serviceZipCodes.length} service{serviceZipCodes.length > 1 ? 's' : ''}
+                $25 per zip code × {totalZipCodes} zip codes across {serviceZipCodes.length} service{serviceZipCodes.length > 1 ? 's' : ''}
               </p>
             </div>
 
