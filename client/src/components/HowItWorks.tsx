@@ -17,7 +17,7 @@ export function HowItWorks() {
     {
       image: connectIcon,
       title: "Connect",
-      description: "Reach out directly to providers that fit your needs",
+      description: "Reach out directly to providers that fit your needs or have them contact you",
     },
   ];
 
