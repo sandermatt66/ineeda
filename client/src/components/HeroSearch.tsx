@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Search, Wrench, Briefcase, Hammer, Home, Scale, Car, Lightbulb, Droplet, Wind, Calculator, Paintbrush, TreePine, Hammer as Construction, Heart, Camera, BookOpen, Shield, Baby } from "lucide-react";
 import heroImage from "@assets/generated_images/Woman_shaking_hands_with_service_provider_66d39d75.png";
+import { useLocation } from "wouter";
 
 const SERVICE_TYPES = [
   { value: "accountant", label: "Accountant", icon: Calculator },
@@ -46,8 +47,10 @@ const SERVICE_TYPES = [
 ];
 
 export function HeroSearch() {
+  const [, setLocation] = useLocation();
   const [zipCode, setZipCode] = useState("");
   const [serviceType, setServiceType] = useState("");
+  const [selectedServiceValue, setSelectedServiceValue] = useState("");
   const [showDropdown, setShowDropdown] = useState(false);
   const [filteredServices, setFilteredServices] = useState(SERVICE_TYPES);
 
@@ -62,11 +65,24 @@ export function HeroSearch() {
 
   const selectService = (service: typeof SERVICE_TYPES[0]) => {
     setServiceType(service.label);
+    setSelectedServiceValue(service.value);
     setShowDropdown(false);
   };
 
   const handleSearch = () => {
-    console.log("Searching for:", { zipCode, serviceType });
+    if (zipCode && selectedServiceValue) {
+      // Navigate to results page with search parameters
+      setLocation(`/search?zipCode=${zipCode}&serviceType=${selectedServiceValue}`);
+    }
+  };
+  
+  const quickSelectService = (serviceName: string) => {
+    const service = SERVICE_TYPES.find(s => s.label === serviceName);
+    if (service) {
+      setServiceType(service.label);
+      setSelectedServiceValue(service.value);
+      setShowDropdown(false);
+    }
   };
 
   return (
@@ -142,10 +158,7 @@ export function HeroSearch() {
               {["Lawyer", "Plumber", "Electrician", "Accountant"].map((service) => (
                 <button
                   key={service}
-                  onClick={() => {
-                    setServiceType(service);
-                    setShowDropdown(false);
-                  }}
+                  onClick={() => quickSelectService(service)}
                   className="px-5 py-2 bg-white/20 hover:bg-white/30 text-white rounded-full text-sm font-medium hover-elevate active-elevate-2"
                   data-testid={`button-popular-${service.toLowerCase()}`}
                 >

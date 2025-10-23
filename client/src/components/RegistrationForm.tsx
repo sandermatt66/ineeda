@@ -5,40 +5,129 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { X, Plus } from "lucide-react";
+import { X, Plus, AlertCircle, CheckCircle2 } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { useQuery } from "@tanstack/react-query";
+import type { Service } from "@shared/schema";
+
+interface ServiceZipCodes {
+  serviceId: number;
+  serviceName: string;
+  zipCodes: string[];
+}
 
 export function RegistrationForm() {
   const [step, setStep] = useState(1);
   const [companyName, setCompanyName] = useState("");
+  const [contactName, setContactName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [selectedServices, setSelectedServices] = useState<string[]>([]);
-  const [zipCodes, setZipCodes] = useState<string[]>([]);
+  const [selectedServiceIds, setSelectedServiceIds] = useState<number[]>([]);
+  const [serviceZipCodes, setServiceZipCodes] = useState<ServiceZipCodes[]>([]);
   const [currentZip, setCurrentZip] = useState("");
+  const [activeServiceId, setActiveServiceId] = useState<number | null>(null);
+  const [zipCodeErrors, setZipCodeErrors] = useState<Record<string, string>>({});
+  const [usePromotionalPricing, setUsePromotionalPricing] = useState(true);
 
-  const services = ["Plumber", "Electrician", "Lawyer", "Contractor", "Roofer", "Mechanic", "HVAC", "Landscaper"];
+  const { data: services = [] } = useQuery<Service[]>({
+    queryKey: ['/api/services'],
+  });
 
-  const toggleService = (service: string) => {
-    setSelectedServices(prev =>
-      prev.includes(service) ? prev.filter(s => s !== service) : [...prev, service]
-    );
+  const toggleService = (serviceId: number, serviceName: string) => {
+    setSelectedServiceIds(prev => {
+      if (prev.includes(serviceId)) {
+        // Remove service and its zip codes
+        setServiceZipCodes(prev => prev.filter(s => s.serviceId !== serviceId));
+        return prev.filter(id => id !== serviceId);
+      } else {
+        // Add service
+        setServiceZipCodes(prev => [...prev, {
+          serviceId,
+          serviceName,
+          zipCodes: []
+        }]);
+        return [...prev, serviceId];
+      }
+    });
   };
 
-  const addZipCode = () => {
-    if (currentZip && zipCodes.length < 9 && !zipCodes.includes(currentZip)) {
-      setZipCodes([...zipCodes, currentZip]);
+  const addZipCode = async () => {
+    if (!currentZip || !activeServiceId) return;
+
+    const serviceData = serviceZipCodes.find(s => s.serviceId === activeServiceId);
+    if (!serviceData) return;
+
+    // Validate zip code length
+    if (currentZip.length !== 5) {
+      setZipCodeErrors({ [activeServiceId]: "Zip code must be 5 digits" });
+      return;
+    }
+
+    // Check if already added
+    if (serviceData.zipCodes.includes(currentZip)) {
+      setZipCodeErrors({ [activeServiceId]: "Zip code already added" });
+      return;
+    }
+
+    // Check max 9 per service
+    if (serviceData.zipCodes.length >= 9) {
+      setZipCodeErrors({ [activeServiceId]: "Maximum 9 zip codes per service" });
+      return;
+    }
+
+    // Check capacity (max 3 providers per service per zip)
+    try {
+      const response = await fetch(`/api/check-zip-capacity?zipCode=${currentZip}&serviceId=${activeServiceId}`);
+      const data = await response.json();
+
+      if (data.isFull) {
+        setZipCodeErrors({
+          [activeServiceId]: `Zip code ${currentZip} is at capacity. You've been added to the waitlist.`
+        });
+        // Add to waitlist
+        await fetch('/api/waitlist', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ zipCode: currentZip, serviceId: activeServiceId })
+        });
+        return;
+      }
+
+      // Add zip code
+      setServiceZipCodes(prev => prev.map(s =>
+        s.serviceId === activeServiceId
+          ? { ...s, zipCodes: [...s.zipCodes, currentZip] }
+          : s
+      ));
       setCurrentZip("");
+      setZipCodeErrors({});
+    } catch (error) {
+      setZipCodeErrors({ [activeServiceId]: "Error checking zip code availability" });
     }
   };
 
-  const removeZipCode = (zip: string) => {
-    setZipCodes(zipCodes.filter(z => z !== zip));
+  const removeZipCode = (serviceId: number, zip: string) => {
+    setServiceZipCodes(prev => prev.map(s =>
+      s.serviceId === serviceId
+        ? { ...s, zipCodes: s.zipCodes.filter(z => z !== zip) }
+        : s
+    ));
   };
 
-  const totalCost = zipCodes.length * 50;
+  // Calculate total zip codes across all services
+  const totalZipCodes = serviceZipCodes.reduce((sum, s) => sum + s.zipCodes.length, 0);
+  const monthlyCost = totalZipCodes * 50;
+
+  // Promotional pricing: 6 months free over 1 year (Q1 free, Q2 paid, Q3 free, Q4 paid)
+  const promotionalAnnualCost = monthlyCost * 6; // Only pay for 6 months
+  const regularAnnualCost = monthlyCost * 12;
+  const annualSavings = regularAnnualCost - promotionalAnnualCost;
+
+  const canProceedToStep2 = companyName && contactName && email && phone && selectedServiceIds.length > 0;
+  const canProceedToStep3 = serviceZipCodes.every(s => s.zipCodes.length >= 3 && s.zipCodes.length <= 9);
 
   return (
-    <div className="max-w-3xl mx-auto">
+    <div className="max-w-4xl mx-auto">
       <div className="mb-8">
         <div className="flex items-center justify-between mb-4">
           {[1, 2, 3].map((s) => (
@@ -57,7 +146,7 @@ export function RegistrationForm() {
           ))}
         </div>
         <div className="flex justify-between text-sm text-muted-foreground">
-          <span>Company Info</span>
+          <span>Company & Services</span>
           <span>Service Areas</span>
           <span>Payment</span>
         </div>
@@ -66,59 +155,94 @@ export function RegistrationForm() {
       {step === 1 && (
         <Card>
           <CardHeader>
-            <CardTitle>Company Information</CardTitle>
-            <CardDescription>Tell us about your business</CardDescription>
+            <CardTitle>Company Information & Services</CardTitle>
+            <CardDescription>Tell us about your business and what services you offer</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <Label htmlFor="company">Company Name</Label>
-              <Input
-                id="company"
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
-                placeholder="ABC Services LLC"
-                data-testid="input-company-name"
-              />
+          <CardContent className="space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <Label htmlFor="company">Company Name</Label>
+                <Input
+                  id="company"
+                  value={companyName}
+                  onChange={(e) => setCompanyName(e.target.value)}
+                  placeholder="ABC Services LLC"
+                  data-testid="input-company-name"
+                />
+              </div>
+              <div>
+                <Label htmlFor="contact">Contact Name</Label>
+                <Input
+                  id="contact"
+                  value={contactName}
+                  onChange={(e) => setContactName(e.target.value)}
+                  placeholder="John Smith"
+                  data-testid="input-contact-name"
+                />
+              </div>
+              <div>
+                <Label htmlFor="email">Email</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="contact@example.com"
+                  data-testid="input-email"
+                />
+              </div>
+              <div>
+                <Label htmlFor="phone">Phone</Label>
+                <Input
+                  id="phone"
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="(555) 123-4567"
+                  data-testid="input-phone"
+                />
+              </div>
             </div>
+
             <div>
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="contact@example.com"
-                data-testid="input-email"
-              />
-            </div>
-            <div>
-              <Label htmlFor="phone">Phone</Label>
-              <Input
-                id="phone"
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="(555) 123-4567"
-                data-testid="input-phone"
-              />
-            </div>
-            <div>
-              <Label>Services Offered</Label>
-              <div className="grid grid-cols-2 gap-3 mt-2">
+              <Label className="text-base">Services Offered</Label>
+              <p className="text-sm text-muted-foreground mb-3">
+                Select all services you provide. Each service requires 3-9 zip codes.
+              </p>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                 {services.map((service) => (
-                  <div key={service} className="flex items-center gap-2">
+                  <div key={service.id} className="flex items-center gap-2">
                     <Checkbox
-                      id={service}
-                      checked={selectedServices.includes(service)}
-                      onCheckedChange={() => toggleService(service)}
-                      data-testid={`checkbox-${service.toLowerCase()}`}
+                      id={`service-${service.id}`}
+                      checked={selectedServiceIds.includes(service.id)}
+                      onCheckedChange={() => toggleService(service.id, service.name)}
+                      data-testid={`checkbox-${service.value}`}
                     />
-                    <Label htmlFor={service} className="cursor-pointer">{service}</Label>
+                    <Label htmlFor={`service-${service.id}`} className="cursor-pointer text-sm">
+                      {service.name}
+                    </Label>
                   </div>
                 ))}
               </div>
             </div>
-            <Button onClick={() => setStep(2)} className="w-full" data-testid="button-next-step">
+
+            {selectedServiceIds.length > 0 && (
+              <Alert>
+                <CheckCircle2 className="h-4 w-4" />
+                <AlertDescription>
+                  {selectedServiceIds.length} service{selectedServiceIds.length > 1 ? 's' : ''} selected. 
+                  You can register up to {selectedServiceIds.length * 9} zip codes total 
+                  ({selectedServiceIds.length} × 9 per service).
+                </AlertDescription>
+              </Alert>
+            )}
+
+            <Button 
+              onClick={() => setStep(2)} 
+              className="w-full" 
+              disabled={!canProceedToStep2}
+              data-testid="button-next-step"
+            >
               Continue to Service Areas
             </Button>
           </CardContent>
@@ -129,59 +253,81 @@ export function RegistrationForm() {
         <Card>
           <CardHeader>
             <CardTitle>Service Areas</CardTitle>
-            <CardDescription>Select 3-9 zip codes where you provide services</CardDescription>
+            <CardDescription>
+              Add 3-9 zip codes for each service. Maximum 3 providers allowed per service per zip code.
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <Label>Add Zip Code</Label>
-              <div className="flex gap-2 mt-2">
-                <Input
-                  value={currentZip}
-                  onChange={(e) => setCurrentZip(e.target.value)}
-                  placeholder="Enter zip code"
-                  maxLength={5}
-                  data-testid="input-zipcode-add"
-                />
-                <Button
-                  onClick={addZipCode}
-                  disabled={zipCodes.length >= 9 || !currentZip}
-                  data-testid="button-add-zipcode"
-                >
-                  <Plus className="h-4 w-4" />
-                </Button>
-              </div>
-              <p className="text-sm text-muted-foreground mt-2">
-                {zipCodes.length}/9 zip codes selected (minimum 3 required)
-              </p>
-            </div>
+          <CardContent className="space-y-6">
+            {serviceZipCodes.map((serviceData) => (
+              <div key={serviceData.serviceId} className="border rounded-lg p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="font-semibold">{serviceData.serviceName}</h3>
+                  <Badge variant={serviceData.zipCodes.length >= 3 ? "default" : "secondary"}>
+                    {serviceData.zipCodes.length}/9 zip codes
+                  </Badge>
+                </div>
 
-            {zipCodes.length > 0 && (
-              <div>
-                <Label>Selected Zip Codes</Label>
-                <div className="flex flex-wrap gap-2 mt-2">
-                  {zipCodes.map((zip) => (
-                    <Badge key={zip} variant="secondary" className="gap-1 pr-1">
-                      {zip}
-                      <button
-                        onClick={() => removeZipCode(zip)}
-                        className="hover-elevate rounded-full p-0.5"
-                        data-testid={`button-remove-${zip}`}
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </Badge>
-                  ))}
+                <div className="space-y-3">
+                  <div className="flex gap-2">
+                    <Input
+                      value={activeServiceId === serviceData.serviceId ? currentZip : ""}
+                      onChange={(e) => {
+                        setActiveServiceId(serviceData.serviceId);
+                        setCurrentZip(e.target.value.replace(/\D/g, '').slice(0, 5));
+                      }}
+                      placeholder="Enter 5-digit zip code"
+                      maxLength={5}
+                      data-testid={`input-zipcode-${serviceData.serviceName.toLowerCase()}`}
+                    />
+                    <Button
+                      onClick={addZipCode}
+                      disabled={!currentZip || activeServiceId !== serviceData.serviceId || serviceData.zipCodes.length >= 9}
+                      data-testid={`button-add-zipcode-${serviceData.serviceName.toLowerCase()}`}
+                    >
+                      <Plus className="h-4 w-4" />
+                    </Button>
+                  </div>
+
+                  {zipCodeErrors[serviceData.serviceId] && (
+                    <Alert variant="destructive">
+                      <AlertCircle className="h-4 w-4" />
+                      <AlertDescription>{zipCodeErrors[serviceData.serviceId]}</AlertDescription>
+                    </Alert>
+                  )}
+
+                  {serviceData.zipCodes.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {serviceData.zipCodes.map((zip) => (
+                        <Badge key={zip} variant="secondary" className="gap-1 pr-1">
+                          {zip}
+                          <button
+                            onClick={() => removeZipCode(serviceData.serviceId, zip)}
+                            className="hover-elevate rounded-full p-0.5"
+                            data-testid={`button-remove-${zip}`}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+
+                  {serviceData.zipCodes.length < 3 && (
+                    <p className="text-sm text-muted-foreground">
+                      Minimum 3 zip codes required
+                    </p>
+                  )}
                 </div>
               </div>
-            )}
+            ))}
 
             <div className="pt-4 border-t">
-              <div className="flex justify-between items-center mb-4">
-                <span className="font-semibold">Monthly Cost:</span>
-                <span className="text-2xl font-bold text-primary">${totalCost}/month</span>
+              <div className="flex justify-between items-center mb-2">
+                <span className="font-semibold">Total Monthly Cost:</span>
+                <span className="text-2xl font-bold text-primary">${monthlyCost}/month</span>
               </div>
               <p className="text-sm text-muted-foreground">
-                $50 per zip code × {zipCodes.length} zip codes
+                $50 per zip code × {totalZipCodes} zip codes across {serviceZipCodes.length} service{serviceZipCodes.length > 1 ? 's' : ''}
               </p>
             </div>
 
@@ -191,7 +337,7 @@ export function RegistrationForm() {
               </Button>
               <Button
                 onClick={() => setStep(3)}
-                disabled={zipCodes.length < 3}
+                disabled={!canProceedToStep3}
                 className="w-full"
                 data-testid="button-continue-payment"
               >
@@ -206,34 +352,98 @@ export function RegistrationForm() {
         <Card>
           <CardHeader>
             <CardTitle>Payment Information</CardTitle>
-            <CardDescription>Secure payment powered by Stripe</CardDescription>
+            <CardDescription>Choose your payment plan</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="bg-muted p-6 rounded-md text-center">
-              <div className="flex items-center justify-center gap-2 mb-2">
-                <div className="h-8 w-8 bg-primary/20 rounded flex items-center justify-center">
-                  <span className="text-xl">🔒</span>
+          <CardContent className="space-y-6">
+            <div className="space-y-4">
+              <div 
+                className={`border-2 rounded-lg p-4 cursor-pointer transition-colors ${
+                  usePromotionalPricing ? 'border-primary bg-primary/5' : 'border-border'
+                }`}
+                onClick={() => setUsePromotionalPricing(true)}
+              >
+                <div className="flex items-start gap-3">
+                  <Checkbox 
+                    checked={usePromotionalPricing}
+                    onCheckedChange={(checked) => setUsePromotionalPricing(!!checked)}
+                  />
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2 mb-1">
+                      <h3 className="font-semibold">1 Year Commitment - 6 Months Free!</h3>
+                      <Badge variant="default">RECOMMENDED</Badge>
+                    </div>
+                    <p className="text-sm text-muted-foreground mb-2">
+                      Pay for only 6 months when you commit to 1 year. Free months: Q1 & Q3.
+                    </p>
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-sm">
+                        <span>Annual Total:</span>
+                        <span className="font-semibold">${promotionalAnnualCost}</span>
+                      </div>
+                      <div className="flex justify-between text-sm text-green-600">
+                        <span>You Save:</span>
+                        <span className="font-semibold">${annualSavings}</span>
+                      </div>
+                      <div className="flex justify-between text-xs text-muted-foreground">
+                        <span>Effective monthly rate:</span>
+                        <span>${(promotionalAnnualCost / 12).toFixed(2)}/month</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <span className="font-semibold">Processing securely...</span>
               </div>
-              <p className="text-sm text-muted-foreground">
-                Stripe payment integration would be configured here
-              </p>
+
+              <div 
+                className={`border-2 rounded-lg p-4 cursor-pointer transition-colors ${
+                  !usePromotionalPricing ? 'border-primary bg-primary/5' : 'border-border'
+                }`}
+                onClick={() => setUsePromotionalPricing(false)}
+              >
+                <div className="flex items-start gap-3">
+                  <Checkbox 
+                    checked={!usePromotionalPricing}
+                    onCheckedChange={(checked) => setUsePromotionalPricing(!checked)}
+                  />
+                  <div className="flex-1">
+                    <h3 className="font-semibold mb-1">Monthly Subscription</h3>
+                    <p className="text-sm text-muted-foreground mb-2">
+                      Pay month-to-month. Cancel anytime.
+                    </p>
+                    <div className="text-sm">
+                      <span className="font-semibold">${monthlyCost}/month</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
 
-            <div className="border-t pt-4">
+            <div className="bg-muted p-6 rounded-md">
+              <h4 className="font-semibold mb-3">Registration Summary</h4>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Service Areas:</span>
-                  <span className="font-medium">{zipCodes.length} zip codes</span>
+                  <span className="text-muted-foreground">Company:</span>
+                  <span className="font-medium">{companyName}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Rate:</span>
-                  <span className="font-medium">$50/month per zip code</span>
+                  <span className="text-muted-foreground">Services:</span>
+                  <span className="font-medium">{serviceZipCodes.length}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Total Zip Codes:</span>
+                  <span className="font-medium">{totalZipCodes}</span>
+                </div>
+                <div className="flex justify-between pt-2 border-t">
+                  <span className="text-muted-foreground">Plan:</span>
+                  <span className="font-medium">
+                    {usePromotionalPricing ? '1 Year (50% off)' : 'Monthly'}
+                  </span>
                 </div>
                 <div className="flex justify-between text-lg font-semibold pt-2 border-t">
-                  <span>Total:</span>
-                  <span className="text-primary">${totalCost}/month</span>
+                  <span>Amount Due:</span>
+                  <span className="text-primary">
+                    ${usePromotionalPricing ? promotionalAnnualCost : monthlyCost}
+                    {usePromotionalPricing ? '/year' : '/month'}
+                  </span>
                 </div>
               </div>
             </div>

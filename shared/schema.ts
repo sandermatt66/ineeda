@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, decimal, boolean, timestamp, serial, index } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, decimal, boolean, timestamp, serial, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -78,6 +78,7 @@ export const providerServices = pgTable("provider_services", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => ({
   providerServiceIdx: index("provider_service_idx").on(table.providerId, table.serviceId),
+  uniqueProviderService: uniqueIndex("unique_provider_service_idx").on(table.providerId, table.serviceId),
 }));
 
 export const insertProviderServiceSchema = createInsertSchema(providerServices).omit({ 
@@ -99,6 +100,7 @@ export const serviceCoverage = pgTable("service_coverage", {
 }, (table) => ({
   serviceZipIdx: index("service_zip_idx").on(table.providerServiceId, table.zipCode),
   zipCodeIdx: index("zip_code_idx").on(table.zipCode),
+  uniqueProviderServiceZip: uniqueIndex("unique_provider_service_zip_idx").on(table.providerServiceId, table.zipCode),
 }));
 
 export const insertServiceCoverageSchema = createInsertSchema(serviceCoverage).omit({ 
