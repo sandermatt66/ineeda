@@ -23,7 +23,7 @@ export default function ProvidersPage() {
     {
       icon: DollarSign,
       title: "Affordable & Transparent",
-      description: "Simple pricing at $50/month per zip code. No hidden fees or commissions",
+      description: "Simple pricing at $25/month per zip code. No hidden fees or commissions",
     },
   ];
 
@@ -71,7 +71,7 @@ export default function ProvidersPage() {
       <div className="py-20 bg-accent/30">
         <div className="container mx-auto px-4 text-center">
           <h2 className="text-3xl font-bold mb-4">Simple, Transparent Pricing</h2>
-          <div className="text-5xl font-bold text-primary mb-4">$50</div>
+          <div className="text-5xl font-bold text-primary mb-4">$25</div>
           <p className="text-xl text-muted-foreground mb-2">per zip code, per month</p>
           <p className="text-muted-foreground mb-8">Choose 3-9 zip codes to cover your service area</p>
           <Button size="lg" asChild>
