@@ -79,10 +79,10 @@ export function HeroSearch() {
 
       <div className="relative z-10 container mx-auto px-4 py-20 pb-32 text-center w-full">
         <h1 className="text-5xl md:text-6xl font-bold mb-6 text-primary-foreground tracking-tight">
-          Find Trusted Local Service Providers
+          Trusted Pros. Confident Choices.
         </h1>
         <p className="text-xl md:text-2xl mb-12 text-primary-foreground/90 max-w-2xl mx-auto">
-          Connect with vetted professionals in your area. Your data is never sold.
+          Every provider is verified, reviewed, and ready to deliver quality you can count on.
         </p>
 
         <div className="max-w-5xl mx-auto bg-black/30 backdrop-blur-sm p-8 rounded-lg shadow-2xl">
