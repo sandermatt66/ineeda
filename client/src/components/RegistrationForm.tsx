@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -7,7 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { X, Plus, AlertCircle, CheckCircle2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import type { Service } from "@shared/schema";
 
 interface ServiceZipCodes {
@@ -28,10 +30,56 @@ export function RegistrationForm() {
   const [activeServiceId, setActiveServiceId] = useState<number | null>(null);
   const [zipCodeErrors, setZipCodeErrors] = useState<Record<string, string>>({});
   const [usePromotionalPricing, setUsePromotionalPricing] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  
+  const zipCodeSectionRef = useRef<HTMLDivElement>(null);
+  const { toast } = useToast();
 
   const { data: services = [] } = useQuery<Service[]>({
     queryKey: ['/api/services'],
   });
+
+  // Mutation to register provider and get provider ID
+  const registerMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("POST", "/api/register", {
+        companyName,
+        contactName,
+        email,
+        phone,
+        serviceZipCodes,
+        isPromotionalPricing: usePromotionalPricing
+      });
+      return response.json();
+    }
+  });
+
+  // Mutation to create Stripe checkout session
+  const checkoutMutation = useMutation({
+    mutationFn: async (providerId: number) => {
+      const response = await apiRequest("POST", "/api/create-checkout-session", {
+        providerId,
+        amount: monthlyCost,
+        isPromotionalPricing: usePromotionalPricing,
+        email,
+        companyName
+      });
+      return response.json();
+    }
+  });
+
+  // Scroll to zip code entry area when entering step 2
+  useEffect(() => {
+    if (step === 2 && zipCodeSectionRef.current) {
+      // Small delay to ensure content is rendered
+      setTimeout(() => {
+        zipCodeSectionRef.current?.scrollIntoView({ 
+          behavior: 'smooth', 
+          block: 'start' 
+        });
+      }, 100);
+    }
+  }, [step]);
 
   const toggleService = (serviceId: number, serviceName: string) => {
     setSelectedServiceIds(prev => {
@@ -125,6 +173,36 @@ export function RegistrationForm() {
 
   const canProceedToStep2 = companyName && contactName && email && phone && selectedServiceIds.length > 0;
   const canProceedToStep3 = serviceZipCodes.every(s => s.zipCodes.length >= 3 && s.zipCodes.length <= 9);
+
+  const handleCompleteRegistration = async () => {
+    setIsSubmitting(true);
+    try {
+      // Step 1: Register the provider
+      const registerData = await registerMutation.mutateAsync();
+      
+      if (!registerData.success || !registerData.providerId) {
+        throw new Error(registerData.message || "Registration failed");
+      }
+
+      // Step 2: Create Stripe checkout session
+      const checkoutData = await checkoutMutation.mutateAsync(registerData.providerId);
+      
+      if (!checkoutData.url) {
+        throw new Error("Failed to create payment session");
+      }
+
+      // Step 3: Redirect to Stripe checkout
+      window.location.href = checkoutData.url;
+    } catch (error) {
+      console.error("Registration error:", error);
+      toast({
+        title: "Registration Failed",
+        description: error instanceof Error ? error.message : "Please try again or contact support.",
+        variant: "destructive",
+      });
+      setIsSubmitting(false);
+    }
+  };
 
   return (
     <div className="max-w-4xl mx-auto">
@@ -258,8 +336,12 @@ export function RegistrationForm() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
-            {serviceZipCodes.map((serviceData) => (
-              <div key={serviceData.serviceId} className="border rounded-lg p-4">
+            {serviceZipCodes.map((serviceData, index) => (
+              <div 
+                key={serviceData.serviceId} 
+                className="border rounded-lg p-4"
+                ref={index === 0 ? zipCodeSectionRef : null}
+              >
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="font-semibold">{serviceData.serviceName}</h3>
                   <Badge variant={serviceData.zipCodes.length >= 3 ? "default" : "secondary"}>
@@ -449,11 +531,16 @@ export function RegistrationForm() {
             </div>
 
             <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setStep(2)} className="w-full">
+              <Button variant="outline" onClick={() => setStep(2)} className="w-full" disabled={isSubmitting}>
                 Back
               </Button>
-              <Button className="w-full" data-testid="button-complete-registration">
-                Complete Registration
+              <Button 
+                className="w-full" 
+                data-testid="button-complete-registration"
+                onClick={handleCompleteRegistration}
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? "Processing..." : "Complete Registration & Pay"}
               </Button>
             </div>
           </CardContent>

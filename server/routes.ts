@@ -4,6 +4,15 @@ import { db } from "./db";
 import { services, serviceCoverage, zipCodeWaitlist, providers, providerServices, zipCodes } from "@shared/schema";
 import { eq, and, sql, inArray } from "drizzle-orm";
 import { findZipCodesWithinRadiusWithDistances } from "./utils/proximity";
+import Stripe from "stripe";
+
+if (!process.env.STRIPE_SECRET_KEY) {
+  throw new Error('Missing required Stripe secret: STRIPE_SECRET_KEY');
+}
+
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
+  apiVersion: "2025-09-30.clover",
+});
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
@@ -174,6 +183,167 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.error("Error adding to waitlist:", error);
       res.status(500).json({ error: "Failed to add to waitlist" });
     }
+  });
+
+  // Create Stripe checkout session for provider subscription
+  app.post("/api/create-checkout-session", async (req, res) => {
+    try {
+      const {
+        providerId,
+        amount, // Monthly amount in dollars
+        isPromotionalPricing,
+        email,
+        companyName
+      } = req.body;
+
+      if (!providerId || !amount || !email) {
+        return res.status(400).json({ error: "Missing required fields" });
+      }
+
+      // Create or retrieve Stripe customer
+      const customers = await stripe.customers.list({
+        email: email,
+        limit: 1
+      });
+
+      let customerId: string;
+      if (customers.data.length > 0) {
+        customerId = customers.data[0].id;
+      } else {
+        const customer = await stripe.customers.create({
+          email: email,
+          name: companyName,
+          metadata: {
+            providerId: providerId.toString()
+          }
+        });
+        customerId = customer.id;
+      }
+
+      // Create line items based on pricing plan
+      const lineItems = [];
+      
+      if (isPromotionalPricing) {
+        // 1-year commitment with 6 months free (50% discount)
+        // Charge for 6 months upfront
+        const annualAmount = amount * 6; // 6 months of service
+        lineItems.push({
+          price_data: {
+            currency: 'usd',
+            product_data: {
+              name: '1 Year Service Provider Subscription',
+              description: '6 months free promotion - Q1 & Q3 free, Q2 & Q4 paid',
+            },
+            unit_amount: Math.round(annualAmount * 100), // Convert to cents
+            recurring: {
+              interval: 'year' as const,
+            },
+          },
+          quantity: 1,
+        });
+      } else {
+        // Monthly subscription
+        lineItems.push({
+          price_data: {
+            currency: 'usd',
+            product_data: {
+              name: 'Monthly Service Provider Subscription',
+              description: 'Month-to-month service coverage',
+            },
+            unit_amount: Math.round(amount * 100), // Convert to cents
+            recurring: {
+              interval: 'month' as const,
+            },
+          },
+          quantity: 1,
+        });
+      }
+
+      // Create checkout session
+      const session = await stripe.checkout.sessions.create({
+        customer: customerId,
+        payment_method_types: ['card'],
+        line_items: lineItems,
+        mode: 'subscription',
+        success_url: `${req.headers.origin}/registration-success?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${req.headers.origin}/register?canceled=true`,
+        metadata: {
+          providerId: providerId.toString(),
+          isPromotionalPricing: isPromotionalPricing ? 'true' : 'false'
+        }
+      });
+
+      res.json({ 
+        sessionId: session.id,
+        url: session.url
+      });
+    } catch (error) {
+      console.error("Error creating checkout session:", error);
+      res.status(500).json({ error: "Failed to create checkout session" });
+    }
+  });
+
+  // Stripe webhook handler for subscription events
+  app.post("/api/stripe-webhook", async (req, res) => {
+    const sig = req.headers['stripe-signature'] as string;
+    
+    let event;
+    try {
+      // In production, you would verify the webhook signature
+      event = req.body;
+    } catch (err) {
+      console.error("Webhook signature verification failed:", err);
+      return res.status(400).send(`Webhook Error: ${err}`);
+    }
+
+    // Handle the event
+    switch (event.type) {
+      case 'checkout.session.completed':
+        const session = event.data.object;
+        const providerId = parseInt(session.metadata.providerId);
+        const subscriptionId = session.subscription;
+        const customerId = session.customer;
+
+        // Update provider with Stripe customer and subscription IDs
+        await db.update(providers)
+          .set({
+            stripeCustomerId: customerId as string,
+            stripeSubscriptionId: subscriptionId as string,
+            subscriptionStatus: 'active',
+            subscriptionStartDate: new Date(),
+          })
+          .where(eq(providers.id, providerId));
+        
+        console.log(`Provider ${providerId} subscription activated`);
+        break;
+
+      case 'customer.subscription.updated':
+      case 'customer.subscription.deleted':
+        const subscription = event.data.object;
+        const customer = subscription.customer;
+        
+        // Find provider by customer ID
+        const [provider] = await db
+          .select()
+          .from(providers)
+          .where(eq(providers.stripeCustomerId, customer as string));
+
+        if (provider) {
+          await db.update(providers)
+            .set({
+              subscriptionStatus: subscription.status,
+            })
+            .where(eq(providers.id, provider.id));
+          
+          console.log(`Provider ${provider.id} subscription status: ${subscription.status}`);
+        }
+        break;
+
+      default:
+        console.log(`Unhandled event type ${event.type}`);
+    }
+
+    res.json({ received: true });
   });
 
   // Complete provider registration

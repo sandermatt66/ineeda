@@ -8,6 +8,7 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import Home from "@/pages/Home";
 import Register from "@/pages/Register";
+import RegistrationSuccess from "@/pages/RegistrationSuccess";
 import SearchResults from "@/pages/SearchResults";
 import HowItWorksPage from "@/pages/HowItWorksPage";
 import ProvidersPage from "@/pages/ProvidersPage";
@@ -18,6 +19,7 @@ function Router() {
     <Switch>
       <Route path="/" component={Home} />
       <Route path="/register" component={Register} />
+      <Route path="/registration-success" component={RegistrationSuccess} />
       <Route path="/search" component={SearchResults} />
       <Route path="/how-it-works" component={HowItWorksPage} />
       <Route path="/providers" component={ProvidersPage} />
