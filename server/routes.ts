@@ -346,36 +346,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
       case 'payment_intent.succeeded':
         // Handle successful embedded payment
         const paymentIntent = event.data.object;
-        const invoiceId = paymentIntent.invoice;
         
-        if (invoiceId && typeof invoiceId === 'string') {
-          // Get the invoice to find the subscription
-          const invoice: any = await stripe.invoices.retrieve(invoiceId);
-          const subId = (invoice.subscription && typeof invoice.subscription === 'string') 
-            ? invoice.subscription 
-            : null;
+        // Get providerId from metadata
+        const providerIdFromPayment = paymentIntent.metadata?.providerId;
+        
+        if (providerIdFromPayment) {
+          const provId = parseInt(providerIdFromPayment);
           
-          if (subId) {
-            const subscription = await stripe.subscriptions.retrieve(subId);
-            const custId = subscription.customer;
-            
-            // Find provider by customer ID and update status
-            const [provider] = await db
-              .select()
-              .from(providers)
-              .where(eq(providers.stripeCustomerId, custId as string));
-
-            if (provider) {
-              await db.update(providers)
-                .set({
-                  subscriptionStatus: 'active',
-                  subscriptionStartDate: new Date(),
-                })
-                .where(eq(providers.id, provider.id));
-              
-              console.log(`Provider ${provider.id} payment succeeded, subscription activated`);
-            }
-          }
+          // Update provider status to active
+          await db.update(providers)
+            .set({
+              subscriptionStatus: 'active',
+              subscriptionStartDate: new Date(),
+            })
+            .where(eq(providers.id, provId));
+          
+          console.log(`✅ Provider ${provId} payment succeeded - subscription activated`);
+        } else {
+          console.log('⚠️ payment_intent.succeeded event received but no providerId in metadata');
         }
         break;
 
