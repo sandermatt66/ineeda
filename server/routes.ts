@@ -311,22 +311,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
           throw new Error("Failed to get invoice from subscription");
         }
         
-        // If invoice doesn't have payment_intent yet, finalize it to create one
+        // If invoice doesn't have payment_intent yet, retrieve it with expansion
         let paymentIntent = invoice.payment_intent;
         
         if (!paymentIntent) {
-          console.log("Invoice not finalized yet, finalizing to create payment intent...");
-          const finalizedInvoice = await stripe.invoices.finalizeInvoice(invoice.id, {
-            auto_advance: false, // Don't auto-charge, wait for user to complete payment
-          });
+          console.log("Payment intent not expanded, retrieving invoice with payment_intent...");
           
-          // Retrieve the finalized invoice with payment_intent expanded
-          const invoiceWithPaymentIntent: any = await stripe.invoices.retrieve(finalizedInvoice.id, {
+          // Retrieve the invoice with payment_intent expanded
+          const invoiceWithPaymentIntent: any = await stripe.invoices.retrieve(invoice.id, {
             expand: ['payment_intent']
           });
           
           paymentIntent = invoiceWithPaymentIntent.payment_intent;
-          console.log("Invoice finalized, payment_intent created");
+          console.log("Payment intent retrieved from invoice");
         }
         
         if (!paymentIntent || typeof paymentIntent !== 'object') {
