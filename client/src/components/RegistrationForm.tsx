@@ -251,9 +251,13 @@ export function RegistrationForm() {
         throw new Error("Failed to create payment session - no redirect URL received");
       }
 
-      // Step 3: Redirect to Stripe checkout
+      // Step 3: Redirect to Stripe checkout (at top level to break out of iframe)
       console.log("Redirecting to Stripe:", checkoutData.url);
-      window.location.href = checkoutData.url;
+      if (window.top) {
+        window.top.location.href = checkoutData.url;
+      } else {
+        window.location.href = checkoutData.url;
+      }
     } catch (error) {
       console.error("Registration error:", error);
       toast({
