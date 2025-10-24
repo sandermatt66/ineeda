@@ -268,6 +268,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         payment_behavior: 'default_incomplete',
         payment_settings: { 
           save_default_payment_method: 'on_subscription',
+          payment_method_types: ['card'], // Specify payment method types for payment intent creation
         },
         expand: ['latest_invoice.payment_intent'],
         metadata: {
