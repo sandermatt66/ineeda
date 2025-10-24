@@ -1,0 +1,150 @@
+# I Need A... - Service Provider Matching Platform
+
+## Overview
+
+"I Need A..." is a marketplace platform that connects homeowners with verified local service providers. The application enables users to search for services by zip code and service type, while allowing service providers to register, manage their coverage areas, and receive customer inquiries. The platform emphasizes trust, privacy, and transparency, positioning itself as a privacy-first alternative to traditional lead generation services.
+
+## User Preferences
+
+Preferred communication style: Simple, everyday language.
+
+## System Architecture
+
+### Frontend Architecture
+
+**Technology Stack**
+- **Framework**: React with TypeScript
+- **Build Tool**: Vite for fast development and optimized production builds
+- **Routing**: Wouter for lightweight client-side routing
+- **State Management**: TanStack Query (React Query) for server state management
+- **UI Components**: Radix UI primitives with shadcn/ui component library
+- **Styling**: Tailwind CSS with custom design system based on design_guidelines.md
+
+**Design System**
+- Custom color palette focused on trust and professionalism (primary blue: `210 85% 45%`)
+- Typography using Inter font family via Google Fonts
+- Consistent spacing primitives (2, 4, 8, 12, 16, 20)
+- Light and dark mode support via ThemeProvider
+- Component styling follows "New York" shadcn variant
+
+**Key Pages**
+- Home: Hero search interface with service type selection and zip code input
+- Search Results: Displays providers based on location and service type
+- Register: Multi-step provider registration with service and zip code selection
+- Registration Success: Payment confirmation page
+- How It Works: Informational page explaining the platform flow
+- Providers Page: Marketing page for service providers
+
+### Backend Architecture
+
+**Technology Stack**
+- **Runtime**: Node.js with Express.js
+- **Language**: TypeScript
+- **ORM**: Drizzle ORM for type-safe database operations
+- **Database Driver**: Neon serverless PostgreSQL client with WebSocket support
+
+**API Design**
+- RESTful API endpoints under `/api` prefix
+- JSON request/response format
+- Session-based architecture (session management infrastructure present)
+- Request/response logging middleware for API endpoints
+
+**Key Endpoints**
+- `GET /api/search`: Search providers by zip code and service type with 10-mile radius
+- `GET /api/services`: Retrieve available service types
+- `POST /api/register`: Provider registration with service and coverage area selection
+- Payment processing integration (Stripe webhook handling infrastructure)
+
+### Data Storage
+
+**Database**: PostgreSQL (via Neon serverless)
+
+**Schema Design**
+- `users`: Authentication (currently minimal implementation with username/password)
+- `zip_codes`: Comprehensive US zip code database with geolocation (latitude/longitude) for proximity search
+- `services`: Service type catalog (35+ predefined services from accountant to window cleaner)
+- `providers`: Service provider company information including contact details
+- `provider_services`: Many-to-many relationship between providers and services
+- `service_coverage`: Many-to-many relationship linking providers to zip codes per service
+- `zip_code_waitlist`: Tracks user interest in uncovered areas
+
+**Indexing Strategy**
+- Latitude/longitude composite index on `zip_codes` table for geolocation queries
+- Primary and foreign key constraints for referential integrity
+
+**Geolocation Features**
+- Haversine formula implementation for distance calculation between coordinates
+- 10-mile radius search capability from target zip code
+- Distance sorting for search results
+
+### Payment Processing
+
+**Provider**: Stripe
+
+**Integration Points**
+- Stripe Checkout for provider registration payments
+- Stripe Elements and React Stripe.js for payment UI
+- Webhook endpoint for payment confirmation (infrastructure present)
+- Pricing model: $25/month per zip code coverage
+
+**Payment Flow**
+1. Provider completes registration form with service and zip code selection
+2. System creates Stripe Checkout session
+3. User redirected to Stripe for payment
+4. Upon success, redirected to registration success page with session_id
+5. Webhook confirms payment and activates provider account (to be implemented)
+
+## External Dependencies
+
+### Third-Party Services
+
+**Stripe** (v8.1.0)
+- Purpose: Payment processing for provider subscriptions
+- Integration: @stripe/stripe-js and @stripe/react-stripe-js
+- API Version: 2025-09-30.clover
+
+**Neon Database** (@neondatabase/serverless v0.10.4)
+- Purpose: Serverless PostgreSQL hosting
+- Features: WebSocket-based connection pooling for serverless environments
+
+### UI Component Libraries
+
+**Radix UI** (Multiple packages v1.x-2.x)
+- Provides unstyled, accessible component primitives
+- Key components: Dialog, Dropdown Menu, Select, Toast, Checkbox, Radio Group, Tabs, Accordion
+
+**shadcn/ui**
+- Pre-styled component library built on Radix UI
+- Configuration: "new-york" style variant with neutral base color
+- Path aliases configured for easy imports
+
+### Build and Development Tools
+
+**Vite** (Latest)
+- Development server with HMR
+- Production build optimization
+- Plugin ecosystem including Replit-specific plugins for development
+
+**Drizzle Kit**
+- Database migration tool
+- Schema push capability for rapid development
+- TypeScript schema definitions
+
+### Data Sources
+
+**US Zip Code Database**
+- Two CSV files required: coordinate data and location data (city/state)
+- Seeding script: `server/seed-zipcodes.ts` processes and imports data
+- ~42,000+ US zip codes with full geolocation data
+
+**Service Type Database**
+- Predefined list of 38 professional service categories
+- Seeding script: `server/seed-services.ts`
+- Includes both display names and URL-friendly values
+
+### Font Resources
+
+**Google Fonts** (Inter)
+- Loaded via CDN in client/index.html
+- Weights: 400, 500, 600, 700, 800, 900
+- Used for all UI text and headings
