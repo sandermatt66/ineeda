@@ -185,8 +185,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Create Stripe checkout session for provider subscription
-  app.post("/api/create-checkout-session", async (req, res) => {
+  // Create Stripe subscription with embedded payment (replaces checkout session)
+  app.post("/api/create-subscription", async (req, res) => {
     try {
       const {
         providerId,
@@ -220,67 +220,83 @@ export async function registerRoutes(app: Express): Promise<Server> {
         customerId = customer.id;
       }
 
-      // Create line items based on pricing plan
-      const lineItems = [];
+      // Create price based on pricing plan
+      // Note: Amount is already calculated correctly on frontend:
+      // - For promotional: monthlyCost * 6 (6 months paid annually)
+      // - For monthly: monthlyCost (monthly subscription)
+      let priceId: string;
       
       if (isPromotionalPricing) {
         // 1-year commitment with 6 months free (50% discount)
-        // Charge for 6 months upfront
-        const annualAmount = amount * 6; // 6 months of service
-        lineItems.push({
-          price_data: {
-            currency: 'usd',
-            product_data: {
-              name: '1 Year Service Provider Subscription',
-              description: '6 months free promotion - Q1 & Q3 free, Q2 & Q4 paid',
-            },
-            unit_amount: Math.round(annualAmount * 100), // Convert to cents
-            recurring: {
-              interval: 'year' as const,
-            },
+        // Amount is already the annual charge (6 months worth)
+        const price = await stripe.prices.create({
+          currency: 'usd',
+          product_data: {
+            name: '1 Year Service Provider Subscription',
+            metadata: {
+              description: '6 months free promotion - Q1 & Q3 free, Q2 & Q4 paid'
+            }
           },
-          quantity: 1,
+          unit_amount: Math.round(amount * 100), // Convert to cents
+          recurring: {
+            interval: 'year',
+          },
         });
+        priceId = price.id;
       } else {
-        // Monthly subscription
-        lineItems.push({
-          price_data: {
-            currency: 'usd',
-            product_data: {
-              name: 'Monthly Service Provider Subscription',
-              description: 'Month-to-month service coverage',
-            },
-            unit_amount: Math.round(amount * 100), // Convert to cents
-            recurring: {
-              interval: 'month' as const,
-            },
+        // Monthly subscription - amount is monthly charge
+        const price = await stripe.prices.create({
+          currency: 'usd',
+          product_data: {
+            name: 'Monthly Service Provider Subscription',
+            metadata: {
+              description: 'Month-to-month service coverage'
+            }
           },
-          quantity: 1,
+          unit_amount: Math.round(amount * 100), // Convert to cents
+          recurring: {
+            interval: 'month',
+          },
         });
+        priceId = price.id;
       }
 
-      // Create checkout session
-      const session = await stripe.checkout.sessions.create({
+      // Create subscription with payment intent
+      const subscription = await stripe.subscriptions.create({
         customer: customerId,
-        payment_method_types: ['card'],
-        line_items: lineItems,
-        mode: 'subscription',
-        locale: 'en',
-        success_url: `${req.headers.origin}/registration-success?session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${req.headers.origin}/register?canceled=true`,
+        items: [{ price: priceId }],
+        payment_behavior: 'default_incomplete',
+        payment_settings: { 
+          save_default_payment_method: 'on_subscription',
+        },
+        expand: ['latest_invoice.payment_intent'],
         metadata: {
           providerId: providerId.toString(),
           isPromotionalPricing: isPromotionalPricing ? 'true' : 'false'
         }
       });
 
+      // Update provider with customer and subscription IDs
+      await db.update(providers)
+        .set({
+          stripeCustomerId: customerId,
+          stripeSubscriptionId: subscription.id,
+          subscriptionStatus: 'incomplete', // Will be updated to 'active' when payment succeeds
+        })
+        .where(eq(providers.id, providerId));
+
+      // Get the client secret from the payment intent
+      const invoice = subscription.latest_invoice as any;
+      const paymentIntent = invoice.payment_intent as any;
+
       res.json({ 
-        sessionId: session.id,
-        url: session.url
+        subscriptionId: subscription.id,
+        clientSecret: paymentIntent.client_secret,
+        customerId: customerId
       });
     } catch (error) {
-      console.error("Error creating checkout session:", error);
-      res.status(500).json({ error: "Failed to create checkout session" });
+      console.error("Error creating subscription:", error);
+      res.status(500).json({ error: "Failed to create subscription" });
     }
   });
 
@@ -316,6 +332,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
           .where(eq(providers.id, providerId));
         
         console.log(`Provider ${providerId} subscription activated`);
+        break;
+
+      case 'payment_intent.succeeded':
+        // Handle successful embedded payment
+        const paymentIntent = event.data.object;
+        const invoiceId = paymentIntent.invoice;
+        
+        if (invoiceId && typeof invoiceId === 'string') {
+          // Get the invoice to find the subscription
+          const invoice: any = await stripe.invoices.retrieve(invoiceId);
+          const subId = (invoice.subscription && typeof invoice.subscription === 'string') 
+            ? invoice.subscription 
+            : null;
+          
+          if (subId) {
+            const subscription = await stripe.subscriptions.retrieve(subId);
+            const custId = subscription.customer;
+            
+            // Find provider by customer ID and update status
+            const [provider] = await db
+              .select()
+              .from(providers)
+              .where(eq(providers.stripeCustomerId, custId as string));
+
+            if (provider) {
+              await db.update(providers)
+                .set({
+                  subscriptionStatus: 'active',
+                  subscriptionStartDate: new Date(),
+                })
+                .where(eq(providers.id, provider.id));
+              
+              console.log(`Provider ${provider.id} payment succeeded, subscription activated`);
+            }
+          }
+        }
         break;
 
       case 'customer.subscription.updated':

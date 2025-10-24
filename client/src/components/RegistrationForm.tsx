@@ -11,6 +11,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { Service } from "@shared/schema";
+import EmbeddedPaymentForm from "./EmbeddedPaymentForm";
 
 interface ServiceZipCodes {
   serviceId: number;
@@ -31,6 +32,8 @@ export function RegistrationForm() {
   const [zipCodeErrors, setZipCodeErrors] = useState<Record<string, string>>({});
   const [usePromotionalPricing, setUsePromotionalPricing] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [clientSecret, setClientSecret] = useState<string | null>(null);
+  const [providerId, setProviderId] = useState<number | null>(null);
   
   const zipCodeSectionRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
@@ -58,19 +61,19 @@ export function RegistrationForm() {
     }
   });
 
-  // Mutation to create Stripe checkout session
-  const checkoutMutation = useMutation({
+  // Mutation to create Stripe subscription with embedded payment
+  const subscriptionMutation = useMutation({
     mutationFn: async (providerId: number) => {
-      const response = await apiRequest("POST", "/api/create-checkout-session", {
+      const response = await apiRequest("POST", "/api/create-subscription", {
         providerId,
-        amount: monthlyCost,
+        amount: usePromotionalPricing ? promotionalAnnualCost : monthlyCost,
         isPromotionalPricing: usePromotionalPricing,
         email,
         companyName
       });
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || "Failed to create checkout session");
+        throw new Error(data.error || "Failed to create subscription");
       }
       return data;
     }
@@ -241,40 +244,25 @@ export function RegistrationForm() {
         throw new Error(registerData.message || "Registration failed");
       }
 
-      // Step 2: Create Stripe checkout session
-      console.log("Creating checkout session for provider:", registerData.providerId);
-      const checkoutData = await checkoutMutation.mutateAsync(registerData.providerId);
-      console.log("Checkout session response:", checkoutData);
+      // Step 2: Create Stripe subscription and get client secret for embedded payment
+      console.log("Creating subscription for provider:", registerData.providerId);
+      const subscriptionData = await subscriptionMutation.mutateAsync(registerData.providerId);
+      console.log("Subscription response:", subscriptionData);
       
-      if (!checkoutData.url) {
-        console.error("No URL in checkout data:", checkoutData);
-        throw new Error("Failed to create payment session - no redirect URL received");
+      if (!subscriptionData.clientSecret) {
+        console.error("No client secret in subscription data:", subscriptionData);
+        throw new Error("Failed to create payment session");
       }
 
-      // Step 3: Open Stripe checkout in a new tab (required due to iframe payment restrictions)
-      console.log("Opening Stripe Checkout in new tab:", checkoutData.url);
+      // Step 3: Show embedded payment form
+      setProviderId(registerData.providerId);
+      setClientSecret(subscriptionData.clientSecret);
+      setIsSubmitting(false);
       
-      // Detect if running in Replit iframe (development environment)
-      const isInReplitIframe = window.self !== window.top;
-      
-      if (isInReplitIframe) {
-        // In Replit preview, provide instructions to open in standalone browser
-        toast({
-          title: "⚠️ Replit Development Mode Detected",
-          description: "To complete payment, please open this app in a new browser tab using the 'Open in new tab' button at the top of the Replit preview, then try registration again.",
-          variant: "destructive",
-          duration: 10000,
-        });
-        setIsSubmitting(false);
-      } else {
-        // In production or standalone browser, open Stripe normally
-        window.open(checkoutData.url, '_blank');
-        toast({
-          title: "Payment Window Opened",
-          description: "Please complete your payment in the new tab that just opened. You'll be redirected back here after payment.",
-        });
-        setIsSubmitting(false);
-      }
+      toast({
+        title: "Registration Successful",
+        description: "Please complete your payment below to activate your subscription.",
+      });
     } catch (error) {
       console.error("Registration error:", error);
       toast({
@@ -284,6 +272,14 @@ export function RegistrationForm() {
       });
       setIsSubmitting(false);
     }
+  };
+
+  const handlePaymentSuccess = () => {
+    // Payment successful - will be redirected by Stripe
+    toast({
+      title: "Payment Processing",
+      description: "Your payment is being processed. You'll be redirected shortly.",
+    });
   };
 
   return (
@@ -525,7 +521,7 @@ export function RegistrationForm() {
         </Card>
       )}
 
-      {step === 3 && (
+      {step === 3 && !clientSecret && (
         <Card>
           <CardHeader>
             <CardTitle>Payment Information</CardTitle>
@@ -543,6 +539,7 @@ export function RegistrationForm() {
                   <Checkbox 
                     checked={usePromotionalPricing}
                     onCheckedChange={(checked) => setUsePromotionalPricing(!!checked)}
+                    data-testid="checkbox-promotional-pricing"
                   />
                   <div className="flex-1">
                     <div className="flex items-center gap-2 mb-1">
@@ -580,6 +577,7 @@ export function RegistrationForm() {
                   <Checkbox 
                     checked={!usePromotionalPricing}
                     onCheckedChange={(checked) => setUsePromotionalPricing(!checked)}
+                    data-testid="checkbox-monthly-pricing"
                   />
                   <div className="flex-1">
                     <h3 className="font-semibold mb-1">Monthly Subscription</h3>
@@ -626,7 +624,7 @@ export function RegistrationForm() {
             </div>
 
             <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setStep(2)} className="w-full" disabled={isSubmitting}>
+              <Button variant="outline" onClick={() => setStep(2)} className="w-full" disabled={isSubmitting} data-testid="button-back-to-step-2">
                 Back
               </Button>
               <Button 
@@ -640,6 +638,54 @@ export function RegistrationForm() {
             </div>
           </CardContent>
         </Card>
+      )}
+
+      {step === 3 && clientSecret && (
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Registration Summary</CardTitle>
+              <CardDescription>Review your registration details</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Company:</span>
+                  <span className="font-medium">{companyName}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Contact:</span>
+                  <span className="font-medium">{contactName}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Email:</span>
+                  <span className="font-medium">{email}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Services:</span>
+                  <span className="font-medium">{serviceZipCodes.length}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Total Zip Codes:</span>
+                  <span className="font-medium">{totalZipCodes}</span>
+                </div>
+                <div className="flex justify-between pt-2 border-t">
+                  <span className="text-muted-foreground">Plan:</span>
+                  <span className="font-medium">
+                    {usePromotionalPricing ? '1 Year (50% off)' : 'Monthly'}
+                  </span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <EmbeddedPaymentForm
+            clientSecret={clientSecret}
+            onSuccess={handlePaymentSuccess}
+            amount={usePromotionalPricing ? promotionalAnnualCost : monthlyCost}
+            isPromotionalPricing={usePromotionalPricing}
+          />
+        </div>
       )}
     </div>
   );
