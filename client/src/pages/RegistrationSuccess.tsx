@@ -8,21 +8,21 @@ export default function RegistrationSuccess() {
   const [, setLocation] = useLocation();
   const [isVerifying, setIsVerifying] = useState(true);
   const searchParams = new URLSearchParams(window.location.search);
-  const sessionId = searchParams.get("session_id");
+  const paymentIntent = searchParams.get("payment_intent");
+  const redirectStatus = searchParams.get("redirect_status");
 
   useEffect(() => {
-    // In a real application, you might verify the session with your backend
-    // For now, we'll just simulate a verification delay
-    if (sessionId) {
+    // Verify the payment succeeded
+    if (paymentIntent && redirectStatus === "succeeded") {
       setTimeout(() => {
         setIsVerifying(false);
       }, 1500);
     } else {
       setIsVerifying(false);
     }
-  }, [sessionId]);
+  }, [paymentIntent, redirectStatus]);
 
-  if (!sessionId) {
+  if (!paymentIntent || redirectStatus !== "succeeded") {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <Card className="max-w-md w-full mx-4">
