@@ -261,16 +261,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         priceId = price.id;
       }
 
-      // Create subscription with payment intent
+      // Create subscription with payment intent or setup intent
       const subscription = await stripe.subscriptions.create({
         customer: customerId,
         items: [{ price: priceId }],
         payment_behavior: 'default_incomplete',
         payment_settings: { 
           save_default_payment_method: 'on_subscription',
-          payment_method_types: ['card'], // Specify payment method types for payment intent creation
+          payment_method_types: ['card'],
         },
-        expand: ['latest_invoice.payment_intent'],
+        expand: ['latest_invoice.payment_intent', 'pending_setup_intent'],
         metadata: {
           providerId: providerId.toString(),
           isPromotionalPricing: isPromotionalPricing ? 'true' : 'false'
@@ -280,6 +280,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.log("Subscription created:", {
         id: subscription.id,
         status: subscription.status,
+        hasPendingSetupIntent: !!subscription.pending_setup_intent,
         hasLatestInvoice: !!subscription.latest_invoice
       });
 
@@ -292,31 +293,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
         })
         .where(eq(providers.id, providerId));
 
-      // Get the client secret from the payment intent
-      const invoice = subscription.latest_invoice as any;
+      // Get the client secret - can be from setup intent or payment intent
+      let clientSecret: string;
       
-      if (!invoice) {
-        console.error("Subscription created but missing latest_invoice. Full subscription:", JSON.stringify(subscription, null, 2));
-        throw new Error("Failed to get invoice from subscription");
+      // Check for pending setup intent first (e.g., for $0 trials or certain scenarios)
+      if (subscription.pending_setup_intent && typeof subscription.pending_setup_intent === 'object') {
+        const setupIntent = subscription.pending_setup_intent as any;
+        clientSecret = setupIntent.client_secret;
+        console.log("Using setup intent client secret");
+      } else {
+        // Otherwise get from payment intent on the latest invoice
+        const invoice = subscription.latest_invoice as any;
+        
+        if (!invoice) {
+          console.error("Subscription created but missing latest_invoice:", JSON.stringify(subscription, null, 2));
+          throw new Error("Failed to get invoice from subscription");
+        }
+        
+        if (!invoice.payment_intent) {
+          console.error("Invoice missing payment_intent. Invoice:", JSON.stringify(invoice, null, 2));
+          throw new Error("Failed to get payment intent from invoice");
+        }
+        
+        const paymentIntent = invoice.payment_intent as any;
+        clientSecret = paymentIntent.client_secret;
+        console.log("Using payment intent client secret");
       }
-      
-      console.log("Invoice found:", {
-        id: invoice.id,
-        hasPaymentIntent: !!invoice.payment_intent,
-        paymentIntentType: typeof invoice.payment_intent
-      });
-      
-      if (!invoice.payment_intent) {
-        console.error("Invoice missing payment_intent. Full invoice:", JSON.stringify(invoice, null, 2));
-        throw new Error("Failed to get payment intent from invoice");
-      }
-      
-      const paymentIntent = invoice.payment_intent as any;
-      const clientSecret = paymentIntent.client_secret;
       
       if (!clientSecret) {
-        console.error("Payment intent missing client_secret. Full payment intent:", JSON.stringify(paymentIntent, null, 2));
-        throw new Error("Failed to get client secret from payment intent");
+        console.error("Failed to get client secret from subscription:", JSON.stringify(subscription, null, 2));
+        throw new Error("Failed to get client secret");
       }
 
       console.log("Client secret obtained successfully");
