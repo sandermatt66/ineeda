@@ -276,6 +276,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       });
 
+      console.log("Subscription created:", {
+        id: subscription.id,
+        status: subscription.status,
+        hasLatestInvoice: !!subscription.latest_invoice
+      });
+
       // Update provider with customer and subscription IDs
       await db.update(providers)
         .set({
@@ -287,11 +293,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Get the client secret from the payment intent
       const invoice = subscription.latest_invoice as any;
+      
+      if (!invoice) {
+        console.error("Subscription created but missing latest_invoice. Full subscription:", JSON.stringify(subscription, null, 2));
+        throw new Error("Failed to get invoice from subscription");
+      }
+      
+      console.log("Invoice found:", {
+        id: invoice.id,
+        hasPaymentIntent: !!invoice.payment_intent,
+        paymentIntentType: typeof invoice.payment_intent
+      });
+      
+      if (!invoice.payment_intent) {
+        console.error("Invoice missing payment_intent. Full invoice:", JSON.stringify(invoice, null, 2));
+        throw new Error("Failed to get payment intent from invoice");
+      }
+      
       const paymentIntent = invoice.payment_intent as any;
+      const clientSecret = paymentIntent.client_secret;
+      
+      if (!clientSecret) {
+        console.error("Payment intent missing client_secret. Full payment intent:", JSON.stringify(paymentIntent, null, 2));
+        throw new Error("Failed to get client secret from payment intent");
+      }
+
+      console.log("Client secret obtained successfully");
 
       res.json({ 
         subscriptionId: subscription.id,
-        clientSecret: paymentIntent.client_secret,
+        clientSecret: clientSecret,
         customerId: customerId
       });
     } catch (error) {
