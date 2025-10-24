@@ -311,23 +311,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
           throw new Error("Failed to get invoice from subscription");
         }
         
-        // If invoice doesn't have payment_intent yet, retrieve it with expansion
+        // Get or create payment intent for the invoice
         let paymentIntent = invoice.payment_intent;
         
         if (!paymentIntent) {
-          console.log("Payment intent not expanded, retrieving invoice with payment_intent...");
+          console.log("No payment_intent on invoice, creating one manually...");
           
-          // Retrieve the invoice with payment_intent expanded
-          const invoiceWithPaymentIntent: any = await stripe.invoices.retrieve(invoice.id, {
-            expand: ['payment_intent']
+          // Manually create a PaymentIntent for this invoice
+          const createdPaymentIntent = await stripe.paymentIntents.create({
+            amount: invoice.amount_due,
+            currency: 'usd',
+            customer: customerId,
+            payment_method_types: ['card'],
+            metadata: {
+              providerId: providerId.toString(),
+              subscriptionId: subscription.id,
+              invoiceId: invoice.id,
+            },
           });
           
-          paymentIntent = invoiceWithPaymentIntent.payment_intent;
-          console.log("Payment intent retrieved from invoice");
+          console.log("Payment intent created manually:", createdPaymentIntent.id);
+          paymentIntent = createdPaymentIntent;
         }
         
         if (!paymentIntent || typeof paymentIntent !== 'object') {
-          console.error("Failed to get payment_intent after finalizing. Invoice:", JSON.stringify(invoice, null, 2));
+          console.error("Failed to get or create payment_intent. Invoice:", JSON.stringify(invoice, null, 2));
           throw new Error("Failed to get payment intent from invoice");
         }
         
@@ -336,7 +344,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       if (!clientSecret) {
-        console.error("Failed to get client secret from subscription:", JSON.stringify(subscription, null, 2));
+        console.error("Failed to get client secret");
         throw new Error("Failed to get client secret");
       }
 
