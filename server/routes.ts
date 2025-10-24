@@ -262,96 +262,44 @@ export async function registerRoutes(app: Express): Promise<Server> {
         priceId = price.id;
       }
 
-      // Create subscription with payment intent or setup intent
-      const subscription = await stripe.subscriptions.create({
+      // Create standalone PaymentIntent for the subscription amount
+      // This avoids issues with Stripe's subscription invoice payment intent creation
+      const paymentIntent = await stripe.paymentIntents.create({
+        amount: Math.round(amount * 100), // Convert to cents
+        currency: 'usd',
         customer: customerId,
-        items: [{ price: priceId }],
-        payment_behavior: 'default_incomplete',
-        payment_settings: { 
-          save_default_payment_method: 'on_subscription',
-          payment_method_types: ['card'],
-        },
-        expand: ['latest_invoice.payment_intent', 'pending_setup_intent'],
+        payment_method_types: ['card'],
         metadata: {
           providerId: providerId.toString(),
-          isPromotionalPricing: isPromotionalPricing ? 'true' : 'false'
-        }
+          isPromotionalPricing: isPromotionalPricing ? 'true' : 'false',
+          subscriptionType: isPromotionalPricing ? 'annual_promotional' : 'monthly',
+        },
+        description: isPromotionalPricing 
+          ? `1-Year Subscription (6 months paid, Q1 & Q3 free)`
+          : `Monthly Subscription`,
       });
 
-      console.log("Subscription created:", {
-        id: subscription.id,
-        status: subscription.status,
-        hasPendingSetupIntent: !!subscription.pending_setup_intent,
-        hasLatestInvoice: !!subscription.latest_invoice
-      });
+      console.log("PaymentIntent created:", paymentIntent.id);
 
-      // Update provider with customer and subscription IDs
+      // Update provider with customer ID and pending payment status
       await db.update(providers)
         .set({
           stripeCustomerId: customerId,
-          stripeSubscriptionId: subscription.id,
           subscriptionStatus: 'incomplete', // Will be updated to 'active' when payment succeeds
         })
         .where(eq(providers.id, providerId));
 
-      // Get the client secret - can be from setup intent or payment intent
-      let clientSecret: string;
-      
-      // Check for pending setup intent first (e.g., for $0 trials or certain scenarios)
-      if (subscription.pending_setup_intent && typeof subscription.pending_setup_intent === 'object') {
-        const setupIntent = subscription.pending_setup_intent as any;
-        clientSecret = setupIntent.client_secret;
-        console.log("Using setup intent client secret");
-      } else {
-        // Otherwise get from payment intent on the latest invoice
-        const invoice = subscription.latest_invoice as any;
-        
-        if (!invoice) {
-          console.error("Subscription created but missing latest_invoice:", JSON.stringify(subscription, null, 2));
-          throw new Error("Failed to get invoice from subscription");
-        }
-        
-        // Get or create payment intent for the invoice
-        let paymentIntent = invoice.payment_intent;
-        
-        if (!paymentIntent) {
-          console.log("No payment_intent on invoice, creating one manually...");
-          
-          // Manually create a PaymentIntent for this invoice
-          const createdPaymentIntent = await stripe.paymentIntents.create({
-            amount: invoice.amount_due,
-            currency: 'usd',
-            customer: customerId,
-            payment_method_types: ['card'],
-            metadata: {
-              providerId: providerId.toString(),
-              subscriptionId: subscription.id,
-              invoiceId: invoice.id,
-            },
-          });
-          
-          console.log("Payment intent created manually:", createdPaymentIntent.id);
-          paymentIntent = createdPaymentIntent;
-        }
-        
-        if (!paymentIntent || typeof paymentIntent !== 'object') {
-          console.error("Failed to get or create payment_intent. Invoice:", JSON.stringify(invoice, null, 2));
-          throw new Error("Failed to get payment intent from invoice");
-        }
-        
-        clientSecret = (paymentIntent as any).client_secret;
-        console.log("Using payment intent client secret");
-      }
+      const clientSecret = paymentIntent.client_secret;
       
       if (!clientSecret) {
-        console.error("Failed to get client secret");
+        console.error("Failed to get client secret from PaymentIntent");
         throw new Error("Failed to get client secret");
       }
 
       console.log("Client secret obtained successfully");
 
       res.json({ 
-        subscriptionId: subscription.id,
+        paymentIntentId: paymentIntent.id,
         clientSecret: clientSecret,
         customerId: customerId
       });
