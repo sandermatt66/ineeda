@@ -99,9 +99,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
 
-      // Convert to array and sort by distance
+      // Convert to array, sort by distance, and limit to top 3 closest providers
       const results = Array.from(providerMap.values())
-        .sort((a, b) => a.distance - b.distance);
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, 3); // Return maximum of 3 providers - the closest ones
 
       res.json({
         providers: results,

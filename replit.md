@@ -50,10 +50,11 @@ Preferred communication style: Simple, everyday language.
 - Request/response logging middleware for API endpoints
 
 **Key Endpoints**
-- `GET /api/search`: Search providers by zip code and service type with 10-mile radius
+- `GET /api/search`: Search providers by zip code and service type with 10-mile radius (returns maximum 3 closest providers)
 - `GET /api/services`: Retrieve available service types
 - `POST /api/register`: Provider registration with service and coverage area selection
-- Payment processing integration (Stripe webhook handling infrastructure)
+- `POST /api/create-subscription`: Create Stripe subscription with embedded payment (replaces Checkout)
+- `POST /api/stripe-webhook`: Handle Stripe webhook events for payment confirmation
 
 ### Data Storage
 
@@ -76,6 +77,8 @@ Preferred communication style: Simple, everyday language.
 - Haversine formula implementation for distance calculation between coordinates
 - 10-mile radius search capability from target zip code
 - Distance sorting for search results
+- Maximum 3 providers returned per search (closest to queried zip code)
+- Scarcity model: Shows only the best-positioned providers to signal quality
 
 ### Payment Processing
 
