@@ -265,6 +265,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         payment_method_types: ['card'],
         line_items: lineItems,
         mode: 'subscription',
+        locale: 'en',
         success_url: `${req.headers.origin}/registration-success?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${req.headers.origin}/register?canceled=true`,
         metadata: {
