@@ -253,14 +253,28 @@ export function RegistrationForm() {
 
       // Step 3: Open Stripe checkout in a new tab (required due to iframe payment restrictions)
       console.log("Opening Stripe Checkout in new tab:", checkoutData.url);
-      window.open(checkoutData.url, '_blank');
       
-      // Show user they need to complete payment in the new tab
-      toast({
-        title: "Payment Window Opened",
-        description: "Please complete your payment in the new tab that just opened. You'll be redirected back here after payment.",
-      });
-      setIsSubmitting(false);
+      // Detect if running in Replit iframe (development environment)
+      const isInReplitIframe = window.self !== window.top;
+      
+      if (isInReplitIframe) {
+        // In Replit preview, provide instructions to open in standalone browser
+        toast({
+          title: "⚠️ Replit Development Mode Detected",
+          description: "To complete payment, please open this app in a new browser tab using the 'Open in new tab' button at the top of the Replit preview, then try registration again.",
+          variant: "destructive",
+          duration: 10000,
+        });
+        setIsSubmitting(false);
+      } else {
+        // In production or standalone browser, open Stripe normally
+        window.open(checkoutData.url, '_blank');
+        toast({
+          title: "Payment Window Opened",
+          description: "Please complete your payment in the new tab that just opened. You'll be redirected back here after payment.",
+        });
+        setIsSubmitting(false);
+      }
     } catch (error) {
       console.error("Registration error:", error);
       toast({
