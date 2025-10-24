@@ -321,7 +321,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           });
           
           // Retrieve the finalized invoice with payment_intent expanded
-          const invoiceWithPaymentIntent = await stripe.invoices.retrieve(finalizedInvoice.id, {
+          const invoiceWithPaymentIntent: any = await stripe.invoices.retrieve(finalizedInvoice.id, {
             expand: ['payment_intent']
           });
           
