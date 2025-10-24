@@ -50,7 +50,11 @@ export function RegistrationForm() {
         serviceZipCodes,
         isPromotionalPricing: usePromotionalPricing
       });
-      return response.json();
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Registration failed");
+      }
+      return data;
     }
   });
 
@@ -64,7 +68,11 @@ export function RegistrationForm() {
         email,
         companyName
       });
-      return response.json();
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to create checkout session");
+      }
+      return data;
     }
   });
 
@@ -225,20 +233,26 @@ export function RegistrationForm() {
     setIsSubmitting(true);
     try {
       // Step 1: Register the provider
+      console.log("Starting registration...");
       const registerData = await registerMutation.mutateAsync();
+      console.log("Registration response:", registerData);
       
       if (!registerData.success || !registerData.providerId) {
         throw new Error(registerData.message || "Registration failed");
       }
 
       // Step 2: Create Stripe checkout session
+      console.log("Creating checkout session for provider:", registerData.providerId);
       const checkoutData = await checkoutMutation.mutateAsync(registerData.providerId);
+      console.log("Checkout session response:", checkoutData);
       
       if (!checkoutData.url) {
-        throw new Error("Failed to create payment session");
+        console.error("No URL in checkout data:", checkoutData);
+        throw new Error("Failed to create payment session - no redirect URL received");
       }
 
       // Step 3: Redirect to Stripe checkout
+      console.log("Redirecting to Stripe:", checkoutData.url);
       window.location.href = checkoutData.url;
     } catch (error) {
       console.error("Registration error:", error);
