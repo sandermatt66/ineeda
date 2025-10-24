@@ -8,7 +8,7 @@ export default function HowItWorksPage() {
       <div className="py-20">
         <div className="container mx-auto px-4 text-center mb-12">
           <h1 className="text-4xl md:text-5xl font-bold mb-6">
-            How TrustedMatch Works
+            How I Need A... Works
           </h1>
           <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
             Connecting you with verified service providers has never been easier
