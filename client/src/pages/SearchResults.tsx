@@ -32,7 +32,15 @@ export default function SearchResults() {
   const serviceType = searchParams.get("serviceType") || "";
 
   const { data, isLoading, error } = useQuery<SearchResults>({
-    queryKey: ['/api/search', { zipCode, serviceType }],
+    queryKey: ['/api/search', zipCode, serviceType],
+    queryFn: async () => {
+      const params = new URLSearchParams({ zipCode, serviceType });
+      const res = await fetch(`/api/search?${params.toString()}`);
+      if (!res.ok) {
+        throw new Error('Failed to fetch search results');
+      }
+      return res.json();
+    },
     enabled: !!zipCode && !!serviceType,
   });
 
