@@ -30,7 +30,7 @@ Preferred communication style: Simple, everyday language.
 **Key Pages**
 - Home: Hero search interface with service type selection and zip code input
 - Search Results: Displays providers based on location and service type
-- Register: Multi-step provider registration with contact info, primary business address (no PO Boxes), service and zip code selection
+- Register: Multi-step provider registration with contact info, primary business address (no PO Boxes), and interactive map-based zip code selection with capacity visualization
 - Registration Success: Payment confirmation page
 - How It Works: Informational page explaining the platform flow
 - Providers Page: Marketing page for service providers
@@ -52,6 +52,8 @@ Preferred communication style: Simple, everyday language.
 **Key Endpoints**
 - `GET /api/search`: Search providers by zip code and service type with 10-mile radius (returns maximum 3 closest providers)
 - `GET /api/services`: Retrieve available service types
+- `GET /api/nearby-zips`: Return nearby zip codes within 25-mile radius with capacity status (0-3 providers per service)
+- `GET /api/geojson/:filename`: Serve GeoJSON files with correct application/json content-type for map visualization
 - `POST /api/register`: Provider registration with service and coverage area selection
 - `POST /api/create-subscription`: Create Stripe subscription with embedded payment (replaces Checkout)
 - `POST /api/stripe-webhook`: Handle Stripe webhook events for payment confirmation
@@ -74,11 +76,13 @@ Preferred communication style: Simple, everyday language.
 - Primary and foreign key constraints for referential integrity
 
 **Geolocation Features**
-- Haversine formula implementation for distance calculation between coordinates
+- Haversine formula implementation for distance calculation between coordinates (clamped to prevent NaN errors)
 - 10-mile radius search capability from target zip code
 - Distance sorting for search results
 - Maximum 3 providers returned per search (closest to queried zip code)
 - Scarcity model: Shows only the best-positioned providers to signal quality
+- 25-mile radius map-based zip code selection for provider registration
+- Batched capacity queries for efficient multi-zip lookups
 
 ### Payment Processing
 

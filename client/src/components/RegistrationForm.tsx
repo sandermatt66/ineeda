@@ -5,13 +5,14 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { X, Plus, AlertCircle, CheckCircle2 } from "lucide-react";
+import { X, AlertCircle, CheckCircle2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { Service } from "@shared/schema";
 import EmbeddedPaymentForm from "./EmbeddedPaymentForm";
+import { ZipCodeMapSelector } from "./ZipCodeMapSelector";
 
 interface ServiceZipCodes {
   serviceId: number;
@@ -30,9 +31,6 @@ export function RegistrationForm() {
   const [addressZip, setAddressZip] = useState("");
   const [selectedServiceIds, setSelectedServiceIds] = useState<number[]>([]);
   const [serviceZipCodes, setServiceZipCodes] = useState<ServiceZipCodes[]>([]);
-  const [currentZip, setCurrentZip] = useState("");
-  const [activeServiceId, setActiveServiceId] = useState<number | null>(null);
-  const [zipCodeErrors, setZipCodeErrors] = useState<Record<string, string>>({});
   const [usePromotionalPricing, setUsePromotionalPricing] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
@@ -114,116 +112,6 @@ export function RegistrationForm() {
         return [...prev, serviceId];
       }
     });
-  };
-
-  const addZipCode = async (zipCodeToAdd?: string, serviceIdToAdd?: number) => {
-    const zipCode = zipCodeToAdd || currentZip;
-    const serviceId = serviceIdToAdd || activeServiceId;
-    
-    if (!zipCode || !serviceId) return;
-
-    const serviceData = serviceZipCodes.find(s => s.serviceId === serviceId);
-    if (!serviceData) return;
-
-    // Validate zip code length
-    if (zipCode.length !== 5) {
-      if (!zipCodeToAdd) {
-        setZipCodeErrors({ [serviceId]: "Zip code must be 5 digits" });
-      }
-      return;
-    }
-
-    // Check if already added
-    if (serviceData.zipCodes.includes(zipCode)) {
-      if (!zipCodeToAdd) {
-        setZipCodeErrors({ [serviceId]: "Zip code already added" });
-      }
-      return;
-    }
-
-    // Check max 9 per service
-    if (serviceData.zipCodes.length >= 9) {
-      if (!zipCodeToAdd) {
-        setZipCodeErrors({ [serviceId]: "Maximum 9 zip codes per service" });
-      }
-      return;
-    }
-
-    // Check capacity (max 3 providers per service per zip)
-    try {
-      const response = await fetch(`/api/check-zip-capacity?zipCode=${zipCode}&serviceId=${serviceId}`);
-      const data = await response.json();
-
-      if (data.isFull) {
-        if (!zipCodeToAdd) {
-          setZipCodeErrors({
-            [serviceId]: `Zip code ${zipCode} is at capacity. You've been added to the waitlist.`
-          });
-          // Add to waitlist
-          await fetch('/api/waitlist', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ zipCode, serviceId })
-          });
-        }
-        return;
-      }
-
-      // Add zip code
-      setServiceZipCodes(prev => prev.map(s =>
-        s.serviceId === serviceId
-          ? { ...s, zipCodes: [...s.zipCodes, zipCode] }
-          : s
-      ));
-      
-      // Only clear currentZip if adding from the current active service
-      if (!zipCodeToAdd && !serviceIdToAdd) {
-        setCurrentZip("");
-      }
-      setZipCodeErrors({});
-    } catch (error) {
-      if (!zipCodeToAdd) {
-        setZipCodeErrors({ [serviceId]: "Error checking zip code availability" });
-      }
-    }
-  };
-
-  const copyToAllServices = async () => {
-    if (!activeServiceId) return;
-    
-    const sourceService = serviceZipCodes.find(s => s.serviceId === activeServiceId);
-    if (!sourceService || sourceService.zipCodes.length === 0) return;
-
-    // Copy zip codes to all other services
-    for (const targetService of serviceZipCodes) {
-      if (targetService.serviceId === activeServiceId) continue;
-      
-      for (const zipCode of sourceService.zipCodes) {
-        if (!targetService.zipCodes.includes(zipCode) && targetService.zipCodes.length < 9) {
-          await addZipCode(zipCode, targetService.serviceId);
-        }
-      }
-    }
-
-    toast({
-      title: "Zip codes copied",
-      description: `Zip codes from ${sourceService.serviceName} have been copied to other services.`,
-    });
-  };
-
-  const handleZipCodeKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      addZipCode();
-    }
-  };
-
-  const removeZipCode = (serviceId: number, zip: string) => {
-    setServiceZipCodes(prev => prev.map(s =>
-      s.serviceId === serviceId
-        ? { ...s, zipCodes: s.zipCodes.filter(z => z !== zip) }
-        : s
-    ));
   };
 
   // Calculate total zip codes across all services
@@ -475,87 +363,72 @@ export function RegistrationForm() {
           <CardHeader>
             <CardTitle>Service Areas</CardTitle>
             <CardDescription>
-              Add 3-9 zip codes for each service. Maximum 3 providers allowed per service per zip code.
+              Select 3-9 zip codes for each service using the interactive map. Green areas are available, yellow have 2 providers, grey are full.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             {serviceZipCodes.map((serviceData, index) => (
               <div 
-                key={serviceData.serviceId} 
-                className="border rounded-lg p-4"
+                key={serviceData.serviceId}
                 ref={index === 0 ? zipCodeSectionRef : null}
               >
                 <div className="flex items-center justify-between mb-3">
-                  <h3 className="font-semibold">{serviceData.serviceName}</h3>
-                  <Badge variant={serviceData.zipCodes.length >= 3 ? "default" : "secondary"}>
+                  <h3 className="font-semibold text-lg">{serviceData.serviceName}</h3>
+                  <Badge variant={serviceData.zipCodes.length >= 3 ? "default" : "secondary"} data-testid={`badge-zipcode-count-${serviceData.serviceName.toLowerCase()}`}>
                     {serviceData.zipCodes.length}/9 zip codes
                   </Badge>
                 </div>
 
-                <div className="space-y-3">
-                  <div className="flex gap-2">
-                    <Input
-                      value={activeServiceId === serviceData.serviceId ? currentZip : ""}
-                      onChange={(e) => {
-                        setActiveServiceId(serviceData.serviceId);
-                        setCurrentZip(e.target.value.replace(/\D/g, '').slice(0, 5));
-                      }}
-                      onKeyPress={handleZipCodeKeyPress}
-                      placeholder="Enter 5-digit zip code (press Enter to add)"
-                      maxLength={5}
-                      data-testid={`input-zipcode-${serviceData.serviceName.toLowerCase()}`}
-                    />
-                    <Button
-                      onClick={() => addZipCode()}
-                      disabled={!currentZip || activeServiceId !== serviceData.serviceId || serviceData.zipCodes.length >= 9}
-                      data-testid={`button-add-zipcode-${serviceData.serviceName.toLowerCase()}`}
-                    >
-                      <Plus className="h-4 w-4" />
-                    </Button>
-                  </div>
+                <ZipCodeMapSelector
+                  centerZip={addressZip}
+                  serviceId={serviceData.serviceId}
+                  selectedZipCodes={serviceData.zipCodes}
+                  onZipCodesChange={(newZips) => {
+                    // Limit to 9 zip codes
+                    const limitedZips = newZips.slice(0, 9);
+                    setServiceZipCodes(prev => prev.map(s =>
+                      s.serviceId === serviceData.serviceId
+                        ? { ...s, zipCodes: limitedZips }
+                        : s
+                    ));
+                  }}
+                />
 
-                  {serviceZipCodes.length > 1 && serviceData.zipCodes.length > 0 && activeServiceId === serviceData.serviceId && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={copyToAllServices}
-                      className="w-full"
-                      data-testid={`button-copy-to-all-${serviceData.serviceName.toLowerCase()}`}
-                    >
-                      Copy these zip codes to all services
-                    </Button>
-                  )}
+                {serviceData.zipCodes.length < 3 && (
+                  <Alert className="mt-3">
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertDescription>
+                      Minimum 3 zip codes required for {serviceData.serviceName}
+                    </AlertDescription>
+                  </Alert>
+                )}
 
-                  {zipCodeErrors[serviceData.serviceId] && (
-                    <Alert variant="destructive">
-                      <AlertCircle className="h-4 w-4" />
-                      <AlertDescription>{zipCodeErrors[serviceData.serviceId]}</AlertDescription>
-                    </Alert>
-                  )}
-
-                  {serviceData.zipCodes.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {serviceData.zipCodes.map((zip) => (
-                        <Badge key={zip} variant="secondary" className="gap-1 pr-1">
-                          {zip}
-                          <button
-                            onClick={() => removeZipCode(serviceData.serviceId, zip)}
-                            className="hover-elevate rounded-full p-0.5"
-                            data-testid={`button-remove-${zip}`}
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-
-                  {serviceData.zipCodes.length < 3 && (
-                    <p className="text-sm text-muted-foreground">
-                      Minimum 3 zip codes required
-                    </p>
-                  )}
-                </div>
+                {serviceZipCodes.length > 1 && serviceData.zipCodes.length > 0 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      // Copy zip codes from this service to all other services
+                      setServiceZipCodes(prev => prev.map(s => {
+                        if (s.serviceId === serviceData.serviceId) {
+                          return s;
+                        }
+                        // Combine and deduplicate zip codes
+                        const combined = [...s.zipCodes, ...serviceData.zipCodes];
+                        const unique = Array.from(new Set(combined));
+                        return { ...s, zipCodes: unique.slice(0, 9) };
+                      }));
+                      toast({
+                        title: "Zip codes copied",
+                        description: `Zip codes from ${serviceData.serviceName} have been copied to other services.`,
+                      });
+                    }}
+                    className="w-full mt-3"
+                    data-testid={`button-copy-to-all-${serviceData.serviceName.toLowerCase()}`}
+                  >
+                    Copy these zip codes to all services
+                  </Button>
+                )}
               </div>
             ))}
 

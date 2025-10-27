@@ -117,6 +117,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Serve GeoJSON files with correct content-type
+  app.get("/api/geojson/:filename", async (req, res) => {
+    try {
+      const { filename } = req.params;
+      
+      // Validate filename to prevent directory traversal
+      if (!/^[a-z_]+\.min\.json$/.test(filename)) {
+        return res.status(400).json({ error: "Invalid filename" });
+      }
+
+      const fs = await import('fs/promises');
+      const path = await import('path');
+      const filePath = path.resolve(process.cwd(), 'public', 'geojson', filename);
+      
+      try {
+        const data = await fs.readFile(filePath, 'utf-8');
+        res.setHeader('Content-Type', 'application/json');
+        res.send(data);
+      } catch (error) {
+        res.status(404).json({ error: "GeoJSON file not found" });
+      }
+    } catch (error) {
+      console.error("Error serving GeoJSON:", error);
+      res.status(500).json({ error: "Failed to serve GeoJSON" });
+    }
+  });
+
   // Get all available services
   app.get("/api/services", async (req, res) => {
     try {
@@ -125,6 +152,122 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error fetching services:", error);
       res.status(500).json({ error: "Failed to fetch services" });
+    }
+  });
+
+  // Get nearby zip codes with capacity info for map selector
+  app.get("/api/nearby-zips", async (req, res) => {
+    try {
+      const { centerZip, serviceId, radiusMiles = 25 } = req.query;
+
+      if (!centerZip || !serviceId) {
+        return res.status(400).json({ error: "centerZip and serviceId are required" });
+      }
+
+      // Validate and coerce inputs
+      const radiusMilesNum = Math.max(1, Math.min(100, Number(radiusMiles) || 25));
+      const serviceIdNum = parseInt(serviceId as string);
+      if (isNaN(serviceIdNum)) {
+        return res.status(400).json({ error: "serviceId must be a valid number" });
+      }
+
+      // Get center zip coordinates
+      const [centerZipData] = await db
+        .select()
+        .from(zipCodes)
+        .where(eq(zipCodes.zipCode, centerZip as string))
+        .limit(1);
+
+      if (!centerZipData) {
+        return res.status(404).json({ error: "Center zip code not found" });
+      }
+
+      const { latitude: centerLat, longitude: centerLon } = centerZipData;
+
+      // Calculate nearby zips using Haversine formula
+      // Use LEAST/GREATEST to clamp acos argument to [-1, 1] to prevent NaN errors
+      const distanceFormula = sql<number>`(
+        3959 * acos(
+          LEAST(1, GREATEST(-1,
+            cos(radians(${centerLat})) *
+            cos(radians(${zipCodes.latitude})) *
+            cos(radians(${zipCodes.longitude}) - radians(${centerLon})) +
+            sin(radians(${centerLat})) *
+            sin(radians(${zipCodes.latitude}))
+          ))
+        )
+      )`;
+
+      const nearbyZips = await db
+        .select({
+          zipCode: zipCodes.zipCode,
+          city: zipCodes.city,
+          state: zipCodes.state,
+          latitude: zipCodes.latitude,
+          longitude: zipCodes.longitude,
+          distance: distanceFormula
+        })
+        .from(zipCodes)
+        .where(sql`${distanceFormula} <= ${radiusMilesNum}`)
+        .orderBy(distanceFormula);
+
+      // Batch query: Get capacity info for all nearby zips in a single query
+      const zipCodeList = nearbyZips.map(z => z.zipCode);
+      
+      if (zipCodeList.length === 0) {
+        return res.json({
+          centerZip: centerZipData,
+          radiusMiles: radiusMilesNum,
+          zipCodes: []
+        });
+      }
+
+      const capacityCounts = await db
+        .select({
+          zipCode: serviceCoverage.zipCode,
+          count: sql<number>`count(*)`
+        })
+        .from(serviceCoverage)
+        .innerJoin(providerServices, eq(serviceCoverage.providerServiceId, providerServices.id))
+        .innerJoin(providers, eq(providerServices.providerId, providers.id))
+        .where(
+          and(
+            inArray(serviceCoverage.zipCode, zipCodeList),
+            eq(providerServices.serviceId, serviceIdNum),
+            eq(serviceCoverage.isActive, true),
+            eq(providers.subscriptionStatus, 'active')
+          )
+        )
+        .groupBy(serviceCoverage.zipCode);
+
+      // Create a map for quick lookup
+      const capacityMap = new Map(
+        capacityCounts.map(c => [c.zipCode, Number(c.count)])
+      );
+
+      // Merge capacity data with zip codes
+      const zipCodesWithCapacity = nearbyZips.map(zip => {
+        const currentCount = capacityMap.get(zip.zipCode) || 0;
+        const isFull = currentCount >= 3;
+        const availableSlots = Math.max(0, 3 - currentCount);
+
+        return {
+          ...zip,
+          currentCount,
+          isFull,
+          availableSlots,
+          maxCount: 3
+        };
+      });
+
+      res.json({
+        centerZip: centerZipData,
+        radiusMiles: radiusMilesNum,
+        zipCodes: zipCodesWithCapacity
+      });
+    } catch (error) {
+      console.error("Error fetching nearby zips:", error);
+      res.status(500).json({ error: "Failed to fetch nearby zip codes" });
     }
   });
 
