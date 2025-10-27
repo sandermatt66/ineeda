@@ -404,13 +404,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
         contactName,
         email,
         phone,
+        addressStreet,
+        addressCity,
+        addressZip,
         serviceZipCodes, // Array of { serviceId, zipCodes[] }
         isPromotionalPricing
       } = req.body;
 
       // Validate required fields
-      if (!companyName || !contactName || !email || !phone || !serviceZipCodes) {
+      if (!companyName || !contactName || !email || !phone || !addressStreet || !addressCity || !addressZip || !serviceZipCodes) {
         return res.status(400).json({ error: "Missing required fields" });
+      }
+
+      // Validate no PO Box
+      const poBoxPattern = /\b(p\.?\s*o\.?|post\s+office)\s*(box|bin)?\b/i;
+      if (poBoxPattern.test(addressStreet)) {
+        return res.status(400).json({ error: "PO Boxes are not allowed. Please provide a physical street address." });
       }
 
       // Wrap entire registration in a transaction to prevent race conditions
@@ -421,6 +430,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           contactName,
           email,
           phone,
+          addressStreet,
+          addressCity,
+          addressZip,
           isPromotionalPricing: isPromotionalPricing || false,
           subscriptionStatus: 'pending' // Will be updated after Stripe payment
         }).returning();

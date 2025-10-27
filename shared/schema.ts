@@ -50,6 +50,9 @@ export const providers = pgTable("providers", {
   contactName: text("contact_name").notNull(),
   email: text("email").notNull().unique(),
   phone: text("phone").notNull(),
+  addressStreet: text("address_street").notNull(),
+  addressCity: text("address_city").notNull(),
+  addressZip: varchar("address_zip", { length: 5 }).notNull(),
   stripeCustomerId: text("stripe_customer_id"),
   stripeSubscriptionId: text("stripe_subscription_id"),
   subscriptionStatus: text("subscription_status"), // active, cancelled, past_due, etc.

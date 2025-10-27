@@ -30,7 +30,7 @@ Preferred communication style: Simple, everyday language.
 **Key Pages**
 - Home: Hero search interface with service type selection and zip code input
 - Search Results: Displays providers based on location and service type
-- Register: Multi-step provider registration with service and zip code selection
+- Register: Multi-step provider registration with contact info, primary business address (no PO Boxes), service and zip code selection
 - Registration Success: Payment confirmation page
 - How It Works: Informational page explaining the platform flow
 - Providers Page: Marketing page for service providers
@@ -64,7 +64,7 @@ Preferred communication style: Simple, everyday language.
 - `users`: Authentication (currently minimal implementation with username/password)
 - `zip_codes`: Comprehensive US zip code database with geolocation (latitude/longitude) for proximity search
 - `services`: Service type catalog (35+ predefined services from accountant to window cleaner)
-- `providers`: Service provider company information including contact details
+- `providers`: Service provider company information including contact details and primary business address (street, city, zip - no PO Boxes allowed)
 - `provider_services`: Many-to-many relationship between providers and services
 - `service_coverage`: Many-to-many relationship linking providers to zip codes per service
 - `zip_code_waitlist`: Tracks user interest in uncovered areas

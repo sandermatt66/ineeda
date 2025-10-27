@@ -25,6 +25,9 @@ export function RegistrationForm() {
   const [contactName, setContactName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [addressStreet, setAddressStreet] = useState("");
+  const [addressCity, setAddressCity] = useState("");
+  const [addressZip, setAddressZip] = useState("");
   const [selectedServiceIds, setSelectedServiceIds] = useState<number[]>([]);
   const [serviceZipCodes, setServiceZipCodes] = useState<ServiceZipCodes[]>([]);
   const [currentZip, setCurrentZip] = useState("");
@@ -50,6 +53,9 @@ export function RegistrationForm() {
         contactName,
         email,
         phone,
+        addressStreet,
+        addressCity,
+        addressZip,
         serviceZipCodes,
         isPromotionalPricing: usePromotionalPricing
       });
@@ -229,7 +235,7 @@ export function RegistrationForm() {
   const regularAnnualCost = monthlyCost * 12;
   const annualSavings = regularAnnualCost - promotionalAnnualCost;
 
-  const canProceedToStep2 = companyName && contactName && email && phone && selectedServiceIds.length > 0;
+  const canProceedToStep2 = companyName && contactName && email && phone && addressStreet && addressCity && addressZip.length === 5 && selectedServiceIds.length > 0;
   const canProceedToStep3 = serviceZipCodes.every(s => s.zipCodes.length >= 3 && s.zipCodes.length <= 9);
 
   const handleCompleteRegistration = async () => {
@@ -357,6 +363,65 @@ export function RegistrationForm() {
                   placeholder="(555) 123-4567"
                   data-testid="input-phone"
                 />
+              </div>
+            </div>
+
+            <div className="space-y-4 border-t pt-4 mt-4">
+              <h3 className="font-semibold text-lg">Primary Business Address</h3>
+              <p className="text-sm text-muted-foreground">PO Boxes are not allowed</p>
+              
+              <div>
+                <Label htmlFor="addressStreet">Street Address</Label>
+                <Input
+                  id="addressStreet"
+                  type="text"
+                  value={addressStreet}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    // Check for PO Box patterns
+                    const poBoxPattern = /\b(p\.?\s*o\.?|post\s+office)\s*(box|bin)?\b/i;
+                    if (poBoxPattern.test(value)) {
+                      toast({
+                        title: "PO Box Not Allowed",
+                        description: "Please enter a physical street address",
+                        variant: "destructive"
+                      });
+                      return;
+                    }
+                    setAddressStreet(value);
+                  }}
+                  placeholder="123 Main Street"
+                  data-testid="input-address-street"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="addressCity">City</Label>
+                  <Input
+                    id="addressCity"
+                    type="text"
+                    value={addressCity}
+                    onChange={(e) => setAddressCity(e.target.value)}
+                    placeholder="New York"
+                    data-testid="input-address-city"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="addressZip">Zip Code</Label>
+                  <Input
+                    id="addressZip"
+                    type="text"
+                    value={addressZip}
+                    onChange={(e) => {
+                      const value = e.target.value.replace(/\D/g, '').slice(0, 5);
+                      setAddressZip(value);
+                    }}
+                    placeholder="10001"
+                    maxLength={5}
+                    data-testid="input-address-zip"
+                  />
+                </div>
               </div>
             </div>
 
