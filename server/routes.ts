@@ -61,7 +61,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             eq(providerServices.serviceId, service.id),
             inArray(serviceCoverage.zipCode, zipCodeList),
             eq(serviceCoverage.isActive, true),
-            eq(providers.subscriptionStatus, 'active')
+            eq(providers.status, 'active') // Only show providers who have completed payment
           )
         );
 
@@ -565,6 +565,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "PO Boxes are not allowed. Please provide a physical street address." });
       }
 
+      // Check if in beta mode (no payment required)
+      const isBetaMode = process.env.BETA_MODE === 'true';
+
       // Wrap entire registration in a transaction to prevent race conditions
       const result = await db.transaction(async (tx) => {
         // Create provider
@@ -576,8 +579,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           addressStreet,
           addressCity,
           addressZip,
+          status: isBetaMode ? 'pending_payment' : 'pending_payment', // Will be 'active' after payment
           isPromotionalPricing: isPromotionalPricing || false,
-          subscriptionStatus: 'pending' // Will be updated after Stripe payment
+          subscriptionStatus: isBetaMode ? null : 'pending' // Will be updated after Stripe payment
         }).returning();
 
         // Create provider services and coverage
@@ -644,7 +648,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({
         success: true,
         providerId: result.providerId,
-        message: "Registration successful. Proceed to payment."
+        isBetaMode,
+        message: isBetaMode 
+          ? "Registration successful! You'll receive payment instructions when we launch." 
+          : "Registration successful. Proceed to payment."
       });
     } catch (error) {
       console.error("Error registering provider:", error);
