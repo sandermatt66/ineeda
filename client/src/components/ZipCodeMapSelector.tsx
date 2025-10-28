@@ -301,9 +301,9 @@ export function ZipCodeMapSelector({
                   // Always allow deselection
                   onZipCodesChange(selectedZipCodes.filter((z) => z !== zipCode));
                 } else {
-                  // Check if we're at the 9 zip limit
-                  if (selectedZipCodes.length >= 9) {
-                    // Don't allow selection beyond 9
+                  // Check if we're at the 12 zip limit
+                  if (selectedZipCodes.length >= 12) {
+                    // Don't allow selection beyond 12
                     return;
                   }
                   // Select
@@ -314,7 +314,7 @@ export function ZipCodeMapSelector({
               // Change cursor on hover if clickable
               layer.on("mouseover", () => {
                 const canClick = selectedZipCodes.includes(zipCode) || 
-                                (!zipInfo.isFull && selectedZipCodes.length < 9);
+                                (!zipInfo.isFull && selectedZipCodes.length < 12);
                 (layer as any)._path.style.cursor = canClick ? "pointer" : "not-allowed";
               });
             }

@@ -5,14 +5,14 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { X, AlertCircle, CheckCircle2 } from "lucide-react";
+import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { Service } from "@shared/schema";
 import EmbeddedPaymentForm from "./EmbeddedPaymentForm";
-import { ZipCodeMapSelector } from "./ZipCodeMapSelector";
+import { ZipSelectionDialog } from "./ZipSelectionDialog";
 
 interface ServiceZipCodes {
   serviceId: number;
@@ -30,13 +30,13 @@ export function RegistrationForm() {
   const [addressCity, setAddressCity] = useState("");
   const [addressZip, setAddressZip] = useState("");
   const [selectedServiceIds, setSelectedServiceIds] = useState<number[]>([]);
-  const [serviceZipCodes, setServiceZipCodes] = useState<ServiceZipCodes[]>([]);
+  const [selectedZipCodes, setSelectedZipCodes] = useState<string[]>([]);
   const [usePromotionalPricing, setUsePromotionalPricing] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [providerId, setProviderId] = useState<number | null>(null);
+  const [showZipDialog, setShowZipDialog] = useState(false);
   
-  const zipCodeSectionRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
 
   const { data: services = [] } = useQuery<Service[]>({
@@ -46,6 +46,16 @@ export function RegistrationForm() {
   // Mutation to register provider and get provider ID
   const registerMutation = useMutation({
     mutationFn: async () => {
+      // Convert to old format for backend compatibility
+      const serviceZipCodes: ServiceZipCodes[] = selectedServiceIds.map(serviceId => {
+        const service = services.find(s => s.id === serviceId);
+        return {
+          serviceId,
+          serviceName: service?.name || "",
+          zipCodes: selectedZipCodes
+        };
+      });
+
       const response = await apiRequest("POST", "/api/register", {
         companyName,
         contactName,
@@ -83,48 +93,26 @@ export function RegistrationForm() {
     }
   });
 
-  // Scroll to zip code entry area when entering step 2
-  useEffect(() => {
-    if (step === 2 && zipCodeSectionRef.current) {
-      // Small delay to ensure content is rendered
-      setTimeout(() => {
-        zipCodeSectionRef.current?.scrollIntoView({ 
-          behavior: 'smooth', 
-          block: 'start' 
-        });
-      }, 100);
-    }
-  }, [step]);
-
-  const toggleService = (serviceId: number, serviceName: string) => {
+  const toggleService = (serviceId: number) => {
     setSelectedServiceIds(prev => {
       if (prev.includes(serviceId)) {
-        // Remove service and its zip codes
-        setServiceZipCodes(prev => prev.filter(s => s.serviceId !== serviceId));
         return prev.filter(id => id !== serviceId);
       } else {
-        // Add service
-        setServiceZipCodes(prev => [...prev, {
-          serviceId,
-          serviceName,
-          zipCodes: []
-        }]);
         return [...prev, serviceId];
       }
     });
   };
 
-  // Calculate total zip codes across all services
-  const totalZipCodes = serviceZipCodes.reduce((sum, s) => sum + s.zipCodes.length, 0);
-  const monthlyCost = totalZipCodes * 25;
+  // Calculate pricing based on total zip codes and services
+  const monthlyCost = selectedServiceIds.length * selectedZipCodes.length * 25;
 
   // Promotional pricing: 6 months free over 1 year (Q1 free, Q2 paid, Q3 free, Q4 paid)
   const promotionalAnnualCost = monthlyCost * 6; // Only pay for 6 months
   const regularAnnualCost = monthlyCost * 12;
   const annualSavings = regularAnnualCost - promotionalAnnualCost;
 
-  const canProceedToStep2 = companyName && contactName && email && phone && addressStreet && addressCity && addressZip.length === 5 && selectedServiceIds.length > 0;
-  const canProceedToStep3 = serviceZipCodes.every(s => s.zipCodes.length >= 3 && s.zipCodes.length <= 9);
+  const canProceedToStep2 = companyName && contactName && email && phone && addressStreet && addressCity && addressZip.length === 5;
+  const canProceedToStep3 = selectedServiceIds.length > 0;
 
   const handleCompleteRegistration = async () => {
     setIsSubmitting(true);
@@ -196,8 +184,8 @@ export function RegistrationForm() {
           ))}
         </div>
         <div className="flex justify-between text-sm text-muted-foreground">
-          <span>Company & Services</span>
-          <span>Service Areas</span>
+          <span>Company Info</span>
+          <span>Services</span>
           <span>Payment</span>
         </div>
       </div>
@@ -205,8 +193,8 @@ export function RegistrationForm() {
       {step === 1 && (
         <Card>
           <CardHeader>
-            <CardTitle>Company Information & Services</CardTitle>
-            <CardDescription>Tell us about your business and what services you offer</CardDescription>
+            <CardTitle>Company Information</CardTitle>
+            <CardDescription>Tell us about your business</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -313,10 +301,31 @@ export function RegistrationForm() {
               </div>
             </div>
 
+            <Button 
+              onClick={() => setStep(2)} 
+              className="w-full" 
+              disabled={!canProceedToStep2}
+              data-testid="button-next-step"
+            >
+              Continue to Services
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {step === 2 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Service Selection</CardTitle>
+            <CardDescription>
+              Select all services you provide. You'll choose your coverage area in the next step.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
             <div>
               <Label className="text-base">Services Offered</Label>
               <p className="text-sm text-muted-foreground mb-3">
-                Select all services you provide. Each service requires 3-9 zip codes.
+                Select all services you provide
               </p>
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                 {services.map((service) => (
@@ -324,7 +333,7 @@ export function RegistrationForm() {
                     <Checkbox
                       id={`service-${service.id}`}
                       checked={selectedServiceIds.includes(service.id)}
-                      onCheckedChange={() => toggleService(service.id, service.name)}
+                      onCheckedChange={() => toggleService(service.id)}
                       data-testid={`checkbox-${service.value}`}
                     />
                     <Label htmlFor={`service-${service.id}`} className="cursor-pointer text-sm">
@@ -340,107 +349,10 @@ export function RegistrationForm() {
                 <CheckCircle2 className="h-4 w-4" />
                 <AlertDescription>
                   {selectedServiceIds.length} service{selectedServiceIds.length > 1 ? 's' : ''} selected. 
-                  You can register up to {selectedServiceIds.length * 9} zip codes total 
-                  ({selectedServiceIds.length} × 9 per service).
+                  You'll select 3-12 zip codes for coverage in the next step.
                 </AlertDescription>
               </Alert>
             )}
-
-            <Button 
-              onClick={() => setStep(2)} 
-              className="w-full" 
-              disabled={!canProceedToStep2}
-              data-testid="button-next-step"
-            >
-              Continue to Service Areas
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-
-      {step === 2 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Service Areas</CardTitle>
-            <CardDescription>
-              Select 3-9 zip codes for each service using the interactive map. Green areas are available, yellow have 2 providers, grey are full.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {serviceZipCodes.map((serviceData, index) => (
-              <div 
-                key={serviceData.serviceId}
-                ref={index === 0 ? zipCodeSectionRef : null}
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="font-semibold text-lg">{serviceData.serviceName}</h3>
-                  <Badge variant={serviceData.zipCodes.length >= 3 ? "default" : "secondary"} data-testid={`badge-zipcode-count-${serviceData.serviceName.toLowerCase()}`}>
-                    {serviceData.zipCodes.length}/9 zip codes
-                  </Badge>
-                </div>
-
-                <ZipCodeMapSelector
-                  centerZip={addressZip}
-                  serviceId={serviceData.serviceId}
-                  selectedZipCodes={serviceData.zipCodes}
-                  onZipCodesChange={(newZips) => {
-                    // Limit to 9 zip codes
-                    const limitedZips = newZips.slice(0, 9);
-                    setServiceZipCodes(prev => prev.map(s =>
-                      s.serviceId === serviceData.serviceId
-                        ? { ...s, zipCodes: limitedZips }
-                        : s
-                    ));
-                  }}
-                />
-
-                {serviceData.zipCodes.length < 3 && (
-                  <Alert className="mt-3">
-                    <AlertCircle className="h-4 w-4" />
-                    <AlertDescription>
-                      Minimum 3 zip codes required for {serviceData.serviceName}
-                    </AlertDescription>
-                  </Alert>
-                )}
-
-                {serviceZipCodes.length > 1 && serviceData.zipCodes.length > 0 && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      // Copy zip codes from this service to all other services
-                      setServiceZipCodes(prev => prev.map(s => {
-                        if (s.serviceId === serviceData.serviceId) {
-                          return s;
-                        }
-                        // Combine and deduplicate zip codes
-                        const combined = [...s.zipCodes, ...serviceData.zipCodes];
-                        const unique = Array.from(new Set(combined));
-                        return { ...s, zipCodes: unique.slice(0, 9) };
-                      }));
-                      toast({
-                        title: "Zip codes copied",
-                        description: `Zip codes from ${serviceData.serviceName} have been copied to other services.`,
-                      });
-                    }}
-                    className="w-full mt-3"
-                    data-testid={`button-copy-to-all-${serviceData.serviceName.toLowerCase()}`}
-                  >
-                    Copy these zip codes to all services
-                  </Button>
-                )}
-              </div>
-            ))}
-
-            <div className="pt-4 border-t">
-              <div className="flex justify-between items-center mb-2">
-                <span className="font-semibold">Total Monthly Cost:</span>
-                <span className="text-2xl font-bold text-primary">${monthlyCost}/month</span>
-              </div>
-              <p className="text-sm text-muted-foreground">
-                $25 per zip code × {totalZipCodes} zip codes across {serviceZipCodes.length} service{serviceZipCodes.length > 1 ? 's' : ''}
-              </p>
-            </div>
 
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => setStep(1)} className="w-full">
@@ -463,103 +375,162 @@ export function RegistrationForm() {
         <Card>
           <CardHeader>
             <CardTitle>Payment Information</CardTitle>
-            <CardDescription>Choose your payment plan</CardDescription>
+            <CardDescription>Select your coverage area and choose your payment plan</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="space-y-4">
-              <div 
-                className={`border-2 rounded-lg p-4 cursor-pointer transition-colors ${
-                  usePromotionalPricing ? 'border-primary bg-primary/5' : 'border-border'
-                }`}
-                onClick={() => setUsePromotionalPricing(true)}
-              >
-                <div className="flex items-start gap-3">
-                  <Checkbox 
-                    checked={usePromotionalPricing}
-                    onCheckedChange={(checked) => setUsePromotionalPricing(!!checked)}
-                    data-testid="checkbox-promotional-pricing"
-                  />
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      <h3 className="font-semibold">1 Year Commitment - 6 Months Free!</h3>
-                      <Badge variant="default">RECOMMENDED</Badge>
+              <div className="border-2 border-border rounded-lg p-6">
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <h3 className="font-semibold text-lg">Coverage Area</h3>
+                    <p className="text-sm text-muted-foreground">Select 3-12 zip codes for all services</p>
+                  </div>
+                  <Badge variant={selectedZipCodes.length >= 3 && selectedZipCodes.length <= 12 ? "default" : "secondary"} data-testid="badge-zipcode-count">
+                    {selectedZipCodes.length}/12 zip codes
+                  </Badge>
+                </div>
+                
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  data-testid="button-select-coverage"
+                  onClick={() => setShowZipDialog(true)}
+                >
+                  {selectedZipCodes.length > 0 
+                    ? `Change Coverage Area (${selectedZipCodes.length} zips)` 
+                    : 'Select Coverage Area'}
+                </Button>
+
+                {selectedZipCodes.length > 0 && selectedZipCodes.length < 3 && (
+                  <Alert className="mt-3">
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertDescription>
+                      Minimum 3 zip codes required
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                {selectedZipCodes.length > 12 && (
+                  <Alert className="mt-3">
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertDescription>
+                      Maximum 12 zip codes allowed
+                    </AlertDescription>
+                  </Alert>
+                )}
+              </div>
+
+              {selectedZipCodes.length >= 3 && selectedZipCodes.length <= 12 && (
+                <div className="pt-4 border-t">
+                  <div className="flex justify-between items-center mb-2">
+                    <span className="font-semibold">Total Monthly Cost:</span>
+                    <span className="text-2xl font-bold text-primary">${monthlyCost}/month</span>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    {selectedServiceIds.length} service{selectedServiceIds.length > 1 ? 's' : ''} × {selectedZipCodes.length} zip code{selectedZipCodes.length > 1 ? 's' : ''} × $25 = ${monthlyCost}/month
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {selectedZipCodes.length >= 3 && selectedZipCodes.length <= 12 && (
+              <>
+                <div className="space-y-4 border-t pt-4">
+                  <div 
+                    className={`border-2 rounded-lg p-4 cursor-pointer transition-colors ${
+                      usePromotionalPricing ? 'border-primary bg-primary/5' : 'border-border'
+                    }`}
+                    onClick={() => setUsePromotionalPricing(true)}
+                  >
+                    <div className="flex items-start gap-3">
+                      <Checkbox 
+                        checked={usePromotionalPricing}
+                        onCheckedChange={(checked) => setUsePromotionalPricing(!!checked)}
+                        data-testid="checkbox-promotional-pricing"
+                      />
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2 mb-1">
+                          <h3 className="font-semibold">1 Year Commitment - 6 Months Free!</h3>
+                          <Badge variant="default">RECOMMENDED</Badge>
+                        </div>
+                        <p className="text-sm text-muted-foreground mb-2">
+                          Pay for only 6 months when you commit to 1 year. Free months: Q1 & Q3.
+                        </p>
+                        <div className="space-y-1">
+                          <div className="flex justify-between text-sm">
+                            <span>Annual Total:</span>
+                            <span className="font-semibold">${promotionalAnnualCost}</span>
+                          </div>
+                          <div className="flex justify-between text-sm text-green-600">
+                            <span>You Save:</span>
+                            <span className="font-semibold">${annualSavings}</span>
+                          </div>
+                          <div className="flex justify-between text-xs text-muted-foreground">
+                            <span>Effective monthly rate:</span>
+                            <span>${(promotionalAnnualCost / 12).toFixed(2)}/month</span>
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                    <p className="text-sm text-muted-foreground mb-2">
-                      Pay for only 6 months when you commit to 1 year. Free months: Q1 & Q3.
-                    </p>
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-sm">
-                        <span>Annual Total:</span>
-                        <span className="font-semibold">${promotionalAnnualCost}</span>
-                      </div>
-                      <div className="flex justify-between text-sm text-green-600">
-                        <span>You Save:</span>
-                        <span className="font-semibold">${annualSavings}</span>
-                      </div>
-                      <div className="flex justify-between text-xs text-muted-foreground">
-                        <span>Effective monthly rate:</span>
-                        <span>${(promotionalAnnualCost / 12).toFixed(2)}/month</span>
+                  </div>
+
+                  <div 
+                    className={`border-2 rounded-lg p-4 cursor-pointer transition-colors ${
+                      !usePromotionalPricing ? 'border-primary bg-primary/5' : 'border-border'
+                    }`}
+                    onClick={() => setUsePromotionalPricing(false)}
+                  >
+                    <div className="flex items-start gap-3">
+                      <Checkbox 
+                        checked={!usePromotionalPricing}
+                        onCheckedChange={(checked) => setUsePromotionalPricing(!checked)}
+                        data-testid="checkbox-monthly-pricing"
+                      />
+                      <div className="flex-1">
+                        <h3 className="font-semibold mb-1">Monthly Subscription</h3>
+                        <p className="text-sm text-muted-foreground mb-2">
+                          Pay month-to-month. Cancel anytime.
+                        </p>
+                        <div className="text-sm">
+                          <span className="font-semibold">${monthlyCost}/month</span>
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
-              </div>
 
-              <div 
-                className={`border-2 rounded-lg p-4 cursor-pointer transition-colors ${
-                  !usePromotionalPricing ? 'border-primary bg-primary/5' : 'border-border'
-                }`}
-                onClick={() => setUsePromotionalPricing(false)}
-              >
-                <div className="flex items-start gap-3">
-                  <Checkbox 
-                    checked={!usePromotionalPricing}
-                    onCheckedChange={(checked) => setUsePromotionalPricing(!checked)}
-                    data-testid="checkbox-monthly-pricing"
-                  />
-                  <div className="flex-1">
-                    <h3 className="font-semibold mb-1">Monthly Subscription</h3>
-                    <p className="text-sm text-muted-foreground mb-2">
-                      Pay month-to-month. Cancel anytime.
-                    </p>
-                    <div className="text-sm">
-                      <span className="font-semibold">${monthlyCost}/month</span>
+                <div className="bg-muted p-6 rounded-md">
+                  <h4 className="font-semibold mb-3">Registration Summary</h4>
+                  <div className="space-y-2 text-sm">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Company:</span>
+                      <span className="font-medium">{companyName}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Services:</span>
+                      <span className="font-medium">{selectedServiceIds.length}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Total Zip Codes:</span>
+                      <span className="font-medium">{selectedZipCodes.length}</span>
+                    </div>
+                    <div className="flex justify-between pt-2 border-t">
+                      <span className="text-muted-foreground">Plan:</span>
+                      <span className="font-medium">
+                        {usePromotionalPricing ? '1 Year (50% off)' : 'Monthly'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-lg font-semibold pt-2 border-t">
+                      <span>Amount Due:</span>
+                      <span className="text-primary">
+                        ${usePromotionalPricing ? promotionalAnnualCost : monthlyCost}
+                        {usePromotionalPricing ? '/year' : '/month'}
+                      </span>
                     </div>
                   </div>
                 </div>
-              </div>
-            </div>
-
-            <div className="bg-muted p-6 rounded-md">
-              <h4 className="font-semibold mb-3">Registration Summary</h4>
-              <div className="space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Company:</span>
-                  <span className="font-medium">{companyName}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Services:</span>
-                  <span className="font-medium">{serviceZipCodes.length}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Total Zip Codes:</span>
-                  <span className="font-medium">{totalZipCodes}</span>
-                </div>
-                <div className="flex justify-between pt-2 border-t">
-                  <span className="text-muted-foreground">Plan:</span>
-                  <span className="font-medium">
-                    {usePromotionalPricing ? '1 Year (50% off)' : 'Monthly'}
-                  </span>
-                </div>
-                <div className="flex justify-between text-lg font-semibold pt-2 border-t">
-                  <span>Amount Due:</span>
-                  <span className="text-primary">
-                    ${usePromotionalPricing ? promotionalAnnualCost : monthlyCost}
-                    {usePromotionalPricing ? '/year' : '/month'}
-                  </span>
-                </div>
-              </div>
-            </div>
+              </>
+            )}
 
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => setStep(2)} className="w-full" disabled={isSubmitting} data-testid="button-back-to-step-2">
@@ -569,7 +540,7 @@ export function RegistrationForm() {
                 className="w-full" 
                 data-testid="button-complete-registration"
                 onClick={handleCompleteRegistration}
-                disabled={isSubmitting}
+                disabled={isSubmitting || selectedZipCodes.length < 3 || selectedZipCodes.length > 12}
               >
                 {isSubmitting ? "Processing..." : "Complete Registration & Pay"}
               </Button>
@@ -601,11 +572,11 @@ export function RegistrationForm() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Services:</span>
-                  <span className="font-medium">{serviceZipCodes.length}</span>
+                  <span className="font-medium">{selectedServiceIds.length}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Total Zip Codes:</span>
-                  <span className="font-medium">{totalZipCodes}</span>
+                  <span className="font-medium">{selectedZipCodes.length}</span>
                 </div>
                 <div className="flex justify-between pt-2 border-t">
                   <span className="text-muted-foreground">Plan:</span>
@@ -625,6 +596,15 @@ export function RegistrationForm() {
           />
         </div>
       )}
+
+      <ZipSelectionDialog
+        open={showZipDialog}
+        onOpenChange={setShowZipDialog}
+        centerZip={addressZip}
+        serviceIds={selectedServiceIds}
+        selectedZipCodes={selectedZipCodes}
+        onZipCodesChange={setSelectedZipCodes}
+      />
     </div>
   );
 }
