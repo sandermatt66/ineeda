@@ -677,6 +677,176 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Lookup provider by email (for activation flow)
+  app.get("/api/provider-by-email", async (req, res) => {
+    try {
+      const { email } = req.query;
+
+      if (!email) {
+        return res.status(400).json({ error: "Email is required" });
+      }
+
+      // Find provider with pending payment status
+      const [provider] = await db
+        .select()
+        .from(providers)
+        .where(
+          and(
+            eq(providers.email, email as string),
+            eq(providers.status, 'pending_payment')
+          )
+        );
+
+      if (!provider) {
+        return res.status(404).json({ 
+          error: "No pending registration found for this email. Either you've already activated or haven't registered yet." 
+        });
+      }
+
+      // Get provider's services and zip codes
+      const providerServicesData = await db
+        .select({
+          serviceId: providerServices.serviceId,
+          serviceName: services.name,
+          zipCodes: sql<string[]>`array_agg(DISTINCT ${serviceCoverage.zipCode})`
+        })
+        .from(providerServices)
+        .innerJoin(services, eq(providerServices.serviceId, services.id))
+        .innerJoin(serviceCoverage, eq(serviceCoverage.providerServiceId, providerServices.id))
+        .where(eq(providerServices.providerId, provider.id))
+        .groupBy(providerServices.serviceId, services.name);
+
+      // Calculate total zip codes
+      const allZipCodes = new Set();
+      providerServicesData.forEach(ps => {
+        ps.zipCodes.forEach(zip => allZipCodes.add(zip));
+      });
+
+      res.json({
+        provider: {
+          id: provider.id,
+          companyName: provider.companyName,
+          contactName: provider.contactName,
+          email: provider.email,
+          addressStreet: provider.addressStreet,
+          addressCity: provider.addressCity,
+          addressZip: provider.addressZip,
+          isPromotionalPricing: provider.isPromotionalPricing
+        },
+        services: providerServicesData,
+        totalServices: providerServicesData.length,
+        totalZipCodes: allZipCodes.size
+      });
+    } catch (error) {
+      console.error("Error looking up provider:", error);
+      res.status(500).json({ error: "Failed to lookup provider" });
+    }
+  });
+
+  // Activate provider account with payment
+  app.post("/api/activate-payment", async (req, res) => {
+    try {
+      const {
+        providerId,
+        amount, // Monthly or annual amount calculated on frontend
+        email,
+        companyName
+      } = req.body;
+
+      if (!providerId || !amount || !email) {
+        return res.status(400).json({ error: "Missing required fields" });
+      }
+
+      // Verify provider exists and is pending payment
+      const [provider] = await db
+        .select()
+        .from(providers)
+        .where(
+          and(
+            eq(providers.id, providerId),
+            eq(providers.status, 'pending_payment')
+          )
+        );
+
+      if (!provider) {
+        return res.status(404).json({ error: "Provider not found or already activated" });
+      }
+
+      // Create or retrieve Stripe customer
+      const customers = await stripe.customers.list({
+        email: email,
+        limit: 1
+      });
+
+      let customerId: string;
+      if (customers.data.length > 0) {
+        customerId = customers.data[0].id;
+      } else {
+        const customer = await stripe.customers.create({
+          email: email,
+          name: companyName,
+          metadata: {
+            providerId: providerId.toString()
+          }
+        });
+        customerId = customer.id;
+      }
+
+      // Create PaymentIntent for activation
+      const paymentIntent = await stripe.paymentIntents.create({
+        amount: Math.round(amount * 100), // Convert to cents
+        currency: 'usd',
+        customer: customerId,
+        payment_method_types: ['card'],
+        metadata: {
+          providerId: providerId.toString(),
+          activationPayment: 'true',
+          isPromotionalPricing: provider.isPromotionalPricing ? 'true' : 'false',
+        },
+        description: `Account Activation - ${companyName}`,
+      });
+
+      // Update provider with Stripe customer ID
+      await db.update(providers)
+        .set({
+          stripeCustomerId: customerId,
+        })
+        .where(eq(providers.id, providerId));
+
+      res.json({
+        clientSecret: paymentIntent.client_secret,
+        customerId
+      });
+    } catch (error) {
+      console.error("Error creating activation payment:", error);
+      res.status(500).json({ error: "Failed to create activation payment" });
+    }
+  });
+
+  // Update provider status to active after successful payment (webhook or direct call)
+  app.post("/api/activate-provider", async (req, res) => {
+    try {
+      const { providerId } = req.body;
+
+      if (!providerId) {
+        return res.status(400).json({ error: "Provider ID is required" });
+      }
+
+      await db.update(providers)
+        .set({
+          status: 'active',
+          subscriptionStatus: 'active',
+          subscriptionStartDate: new Date()
+        })
+        .where(eq(providers.id, providerId));
+
+      res.json({ success: true, message: "Provider activated successfully" });
+    } catch (error) {
+      console.error("Error activating provider:", error);
+      res.status(500).json({ error: "Failed to activate provider" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }
