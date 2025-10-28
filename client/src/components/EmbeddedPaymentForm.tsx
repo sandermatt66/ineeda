@@ -17,9 +17,18 @@ interface PaymentFormProps {
   onSuccess: () => void;
   amount: number;
   isPromotionalPricing: boolean;
+  billingDetails?: {
+    name: string;
+    address: {
+      line1: string;
+      city: string;
+      postal_code: string;
+      country: string;
+    };
+  };
 }
 
-function PaymentForm({ clientSecret, onSuccess, amount, isPromotionalPricing }: PaymentFormProps) {
+function PaymentForm({ clientSecret, onSuccess, amount, isPromotionalPricing, billingDetails }: PaymentFormProps) {
   const stripe = useStripe();
   const elements = useElements();
   const { toast } = useToast();
@@ -87,7 +96,16 @@ function PaymentForm({ clientSecret, onSuccess, amount, isPromotionalPricing }: 
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <PaymentElement />
+          <PaymentElement 
+            options={billingDetails ? {
+              defaultValues: {
+                billingDetails: {
+                  name: billingDetails.name,
+                  address: billingDetails.address,
+                },
+              },
+            } : undefined}
+          />
           <div className="pt-2">
             <Button 
               type="submit" 
@@ -119,13 +137,23 @@ interface EmbeddedPaymentFormProps {
   onSuccess: () => void;
   amount: number;
   isPromotionalPricing: boolean;
+  billingDetails?: {
+    name: string;
+    address: {
+      line1: string;
+      city: string;
+      postal_code: string;
+      country: string;
+    };
+  };
 }
 
 export default function EmbeddedPaymentForm({ 
   clientSecret, 
   onSuccess, 
   amount, 
-  isPromotionalPricing 
+  isPromotionalPricing,
+  billingDetails
 }: EmbeddedPaymentFormProps) {
   const options = {
     clientSecret,
@@ -141,6 +169,7 @@ export default function EmbeddedPaymentForm({
         onSuccess={onSuccess} 
         amount={amount}
         isPromotionalPricing={isPromotionalPricing}
+        billingDetails={billingDetails}
       />
     </Elements>
   );

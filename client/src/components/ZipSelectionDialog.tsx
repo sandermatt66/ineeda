@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Dialog,
   DialogContent,
@@ -31,6 +31,13 @@ export function ZipSelectionDialog({
   onZipCodesChange,
 }: ZipSelectionDialogProps) {
   const [tempSelectedZips, setTempSelectedZips] = useState<string[]>(selectedZipCodes);
+
+  // Sync tempSelectedZips with selectedZipCodes when dialog opens or prop changes
+  useEffect(() => {
+    if (open) {
+      setTempSelectedZips(selectedZipCodes);
+    }
+  }, [open, selectedZipCodes]);
 
   // Use first service ID for capacity checking on map
   const serviceIdForMap = serviceIds[0] || 0;
@@ -109,9 +116,9 @@ export function ZipSelectionDialog({
           <Button
             onClick={handleSave}
             disabled={!isValid}
-            data-testid="button-save-zip-selection"
+            data-testid="button-confirm-zips"
           >
-            Save Coverage Area
+            Confirm Selection
           </Button>
         </DialogFooter>
       </DialogContent>

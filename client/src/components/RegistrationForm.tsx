@@ -593,6 +593,15 @@ export function RegistrationForm() {
             onSuccess={handlePaymentSuccess}
             amount={usePromotionalPricing ? promotionalAnnualCost : monthlyCost}
             isPromotionalPricing={usePromotionalPricing}
+            billingDetails={{
+              name: contactName,
+              address: {
+                line1: addressStreet,
+                city: addressCity,
+                postal_code: addressZip,
+                country: 'US',
+              },
+            }}
           />
         </div>
       )}
