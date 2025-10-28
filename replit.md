@@ -40,7 +40,8 @@ Preferred communication style: Simple, everyday language.
 - **Step 2**: Service Selection - choose 1+ services to offer (checkboxes)
 - **Step 3**: Coverage Area & Payment - select 3-12 zip codes via pop-up map dialog, then complete payment
 - **Unified Coverage Model**: Selected zip codes apply to ALL chosen services (not per-service selection)
-- **ZipSelectionDialog**: Pop-up dialog containing interactive map for zip selection
+- **ZipSelectionDialog**: Pop-up dialog containing interactive map for zip selection with state sync via useEffect
+- **Billing Details Prefill**: Registration form data (name, address) automatically prefills Stripe PaymentElement to prevent ZIP validation errors
 - **Pricing**: services × zip_codes × $25/month (e.g., 3 services × 6 zips = $450/month)
 
 ### Backend Architecture
@@ -156,6 +157,14 @@ Preferred communication style: Simple, everyday language.
 - Predefined list of 38 professional service categories
 - Seeding script: `server/seed-services.ts`
 - Includes both display names and URL-friendly values
+
+**GeoJSON Boundary Files**
+- 9 US state boundary files for zip code visualization on interactive map
+- States covered: California (CA), Nevada (NV), Oregon (OR), Georgia (GA), Florida (FL), Alabama (AL), Tennessee (TN), North Carolina (NC), South Carolina (SC)
+- Source: OpenDataDE GitHub repository (US Census TIGER/Line data converted to GeoJSON)
+- Location: `public/geojson/*.geojson` (served via `/api/geojson/:filename` endpoint)
+- Purpose: Enable providers to visually select coverage areas during registration
+- Geographic focus: Georgia and surrounding border states for regional expansion
 
 ### Font Resources
 
