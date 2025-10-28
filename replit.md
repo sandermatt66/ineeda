@@ -30,10 +30,18 @@ Preferred communication style: Simple, everyday language.
 **Key Pages**
 - Home: Hero search interface with service type selection and zip code input
 - Search Results: Displays providers based on location and service type
-- Register: Multi-step provider registration with contact info, primary business address (no PO Boxes), and interactive map-based zip code selection with capacity visualization
+- Register: 3-step provider registration flow (Company Info → Services → Coverage & Payment) with interactive map-based zip code selection dialog supporting 3-12 zip codes
 - Registration Success: Payment confirmation page
 - How It Works: Informational page explaining the platform flow
 - Providers Page: Marketing page for service providers
+
+**Registration Flow (Updated)**
+- **Step 1**: Company Information - collect business details and primary address
+- **Step 2**: Service Selection - choose 1+ services to offer (checkboxes)
+- **Step 3**: Coverage Area & Payment - select 3-12 zip codes via pop-up map dialog, then complete payment
+- **Unified Coverage Model**: Selected zip codes apply to ALL chosen services (not per-service selection)
+- **ZipSelectionDialog**: Pop-up dialog containing interactive map for zip selection
+- **Pricing**: services × zip_codes × $25/month (e.g., 3 services × 6 zips = $450/month)
 
 ### Backend Architecture
 
