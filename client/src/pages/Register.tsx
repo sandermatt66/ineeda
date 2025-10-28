@@ -22,7 +22,7 @@ export default function Register() {
     {
       icon: DollarSign,
       title: "Affordable & Transparent",
-      description: "Simple pricing at $25/month per zip code. No hidden fees or commissions",
+      description: "Simple pricing at $10/month per zip code. No hidden fees or commissions",
     },
   ];
 
@@ -56,9 +56,9 @@ export default function Register() {
 
             <div className="mt-8 p-6 bg-accent/30 rounded-lg">
               <h3 className="text-2xl font-bold mb-2">Simple Pricing</h3>
-              <div className="text-4xl font-bold text-primary mb-2">$25</div>
+              <div className="text-4xl font-bold text-primary mb-2">$10</div>
               <p className="text-muted-foreground">per zip code, per month</p>
-              <p className="text-sm text-muted-foreground mt-2">Choose 3-9 zip codes to cover your service area</p>
+              <p className="text-sm text-muted-foreground mt-2">Choose 3-12 zip codes to cover your service area</p>
             </div>
           </div>
 
