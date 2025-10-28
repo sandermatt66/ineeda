@@ -126,6 +126,20 @@ export function RegistrationForm() {
         throw new Error(registerData.message || "Registration failed");
       }
 
+      // Check if in beta mode (no payment required)
+      if (registerData.isBetaMode) {
+        toast({
+          title: "Registration Complete!",
+          description: registerData.message || "You'll receive payment instructions when we launch.",
+        });
+        setIsSubmitting(false);
+        // Redirect to success page after 2 seconds
+        setTimeout(() => {
+          window.location.href = "/registration-success?beta=true";
+        }, 2000);
+        return;
+      }
+
       // Step 2: Create Stripe subscription and get client secret for embedded payment
       console.log("Creating subscription for provider:", registerData.providerId);
       const subscriptionData = await subscriptionMutation.mutateAsync(registerData.providerId);
