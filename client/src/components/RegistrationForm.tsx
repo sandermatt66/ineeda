@@ -104,7 +104,7 @@ export function RegistrationForm() {
   };
 
   // Calculate pricing based on total zip codes and services
-  const monthlyCost = selectedServiceIds.length * selectedZipCodes.length * 25;
+  const monthlyCost = selectedServiceIds.length * selectedZipCodes.length * 10;
 
   // Promotional pricing: 6 months free over 1 year (Q1 free, Q2 paid, Q3 free, Q4 paid)
   const promotionalAnnualCost = monthlyCost * 6; // Only pay for 6 months
@@ -427,7 +427,7 @@ export function RegistrationForm() {
                     <span className="text-2xl font-bold text-primary">${monthlyCost}/month</span>
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    {selectedServiceIds.length} service{selectedServiceIds.length > 1 ? 's' : ''} × {selectedZipCodes.length} zip code{selectedZipCodes.length > 1 ? 's' : ''} × $25 = ${monthlyCost}/month
+                    {selectedServiceIds.length} service{selectedServiceIds.length > 1 ? 's' : ''} × {selectedZipCodes.length} zip code{selectedZipCodes.length > 1 ? 's' : ''} × $10 = ${monthlyCost}/month
                   </p>
                 </div>
               )}
