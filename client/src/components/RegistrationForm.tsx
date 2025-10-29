@@ -396,9 +396,9 @@ export function RegistrationForm() {
                 onClick={() => setStep(3)}
                 disabled={!canProceedToStep3}
                 className="w-full"
-                data-testid="button-continue-payment"
+                data-testid="button-next-step"
               >
-                Continue to Payment
+                Select Service Areas
               </Button>
             </div>
           </CardContent>
