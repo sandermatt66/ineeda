@@ -17,6 +17,7 @@ interface PaymentFormProps {
   onSuccess: () => void;
   amount: number;
   isPromotionalPricing: boolean;
+  returnUrl?: string;
   billingDetails?: {
     name: string;
     address: {
@@ -28,7 +29,7 @@ interface PaymentFormProps {
   };
 }
 
-function PaymentForm({ clientSecret, onSuccess, amount, isPromotionalPricing, billingDetails }: PaymentFormProps) {
+function PaymentForm({ clientSecret, onSuccess, amount, isPromotionalPricing, returnUrl, billingDetails }: PaymentFormProps) {
   const stripe = useStripe();
   const elements = useElements();
   const { toast } = useToast();
@@ -47,7 +48,7 @@ function PaymentForm({ clientSecret, onSuccess, amount, isPromotionalPricing, bi
       const { error } = await stripe.confirmPayment({
         elements,
         confirmParams: {
-          return_url: `${window.location.origin}/registration-success`,
+          return_url: returnUrl || `${window.location.origin}/registration-success`,
         },
       });
 
@@ -137,6 +138,7 @@ interface EmbeddedPaymentFormProps {
   onSuccess: () => void;
   amount: number;
   isPromotionalPricing: boolean;
+  returnUrl?: string;
   billingDetails?: {
     name: string;
     address: {
@@ -153,6 +155,7 @@ export default function EmbeddedPaymentForm({
   onSuccess, 
   amount, 
   isPromotionalPricing,
+  returnUrl,
   billingDetails
 }: EmbeddedPaymentFormProps) {
   const options = {
@@ -169,6 +172,7 @@ export default function EmbeddedPaymentForm({
         onSuccess={onSuccess} 
         amount={amount}
         isPromotionalPricing={isPromotionalPricing}
+        returnUrl={returnUrl}
         billingDetails={billingDetails}
       />
     </Elements>

@@ -258,6 +258,7 @@ export default function Activate() {
             clientSecret={clientSecret}
             amount={amount}
             isPromotionalPricing={providerData.provider.isPromotionalPricing}
+            returnUrl={`${window.location.origin}/registration-success?activation=true&providerId=${providerData.provider.id}`}
             billingDetails={{
               name: providerData.provider.contactName,
               address: {
@@ -268,16 +269,8 @@ export default function Activate() {
               }
             }}
             onSuccess={async () => {
-              // Activate provider account
-              try {
-                await apiRequest("POST", "/api/activate-provider", {
-                  providerId: providerData.provider.id
-                });
-                // Redirect to success page
-                window.location.href = "/registration-success?activated=true";
-              } catch (error) {
-                console.error("Error activating provider:", error);
-              }
+              // This won't be called due to redirect, but keeping for completeness
+              console.log("Payment confirmed (redirect will happen)");
             }}
           />
         )}
