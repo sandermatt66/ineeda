@@ -407,11 +407,7 @@ export function RegistrationForm() {
 
       {step === 3 && !clientSecret && (
         <Card>
-          <CardHeader>
-            <CardTitle>Payment Information</CardTitle>
-            <CardDescription>Select your coverage area and choose your payment plan</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
+          <CardContent className="space-y-6 pt-6">
             <div className="space-y-4">
               <div className="border-2 border-border rounded-lg p-6">
                 <div className="flex items-center justify-between mb-4">
