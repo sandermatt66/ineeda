@@ -155,6 +155,32 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Validate zip code exists in database
+  app.get("/api/validate-zip", async (req, res) => {
+    try {
+      const { zip } = req.query;
+
+      if (!zip || typeof zip !== 'string' || zip.length !== 5) {
+        return res.status(400).json({ valid: false, error: "Invalid zip code format" });
+      }
+
+      const [zipData] = await db
+        .select()
+        .from(zipCodes)
+        .where(eq(zipCodes.zipCode, zip))
+        .limit(1);
+
+      if (!zipData) {
+        return res.json({ valid: false, error: "Zip code not found in our database" });
+      }
+
+      res.json({ valid: true, city: zipData.city, state: zipData.state });
+    } catch (error) {
+      console.error("Error validating zip code:", error);
+      res.status(500).json({ valid: false, error: "Failed to validate zip code" });
+    }
+  });
+
   // Get nearby zip codes with capacity info for map selector
   app.get("/api/nearby-zips", async (req, res) => {
     try {

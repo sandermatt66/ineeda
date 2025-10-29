@@ -36,11 +36,19 @@ export function RegistrationForm() {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [providerId, setProviderId] = useState<number | null>(null);
   const [showZipDialog, setShowZipDialog] = useState(false);
+  const [zipValidationError, setZipValidationError] = useState<string | null>(null);
   
   const { toast } = useToast();
 
   const { data: services = [] } = useQuery<Service[]>({
     queryKey: ['/api/services'],
+  });
+
+  // Validate zip code exists in database
+  const { data: zipValidation, isLoading: isValidatingZip } = useQuery({
+    queryKey: [`/api/validate-zip?zip=${addressZip}`],
+    enabled: addressZip.length === 5,
+    retry: false,
   });
 
   // Mutation to register provider and get provider ID
@@ -111,7 +119,9 @@ export function RegistrationForm() {
   const regularAnnualCost = monthlyCost * 12;
   const annualSavings = regularAnnualCost - promotionalAnnualCost;
 
-  const canProceedToStep2 = companyName && contactName && email && phone && addressStreet && addressCity && addressZip.length === 5;
+  // Check if zip is valid
+  const isZipValid = zipValidation && zipValidation.valid === true;
+  const canProceedToStep2 = companyName && contactName && email && phone && addressStreet && addressCity && addressZip.length === 5 && isZipValid && !isValidatingZip;
   const canProceedToStep3 = selectedServiceIds.length > 0;
 
   const handleCompleteRegistration = async () => {
@@ -310,7 +320,17 @@ export function RegistrationForm() {
                     placeholder="10001"
                     maxLength={5}
                     data-testid="input-address-zip"
+                    className={addressZip.length === 5 && zipValidation && !zipValidation.valid ? "border-destructive" : ""}
                   />
+                  {addressZip.length === 5 && isValidatingZip && (
+                    <p className="text-sm text-muted-foreground mt-1">Validating zip code...</p>
+                  )}
+                  {addressZip.length === 5 && zipValidation && !zipValidation.valid && (
+                    <p className="text-sm text-destructive mt-1">{zipValidation.error || "Invalid zip code"}</p>
+                  )}
+                  {addressZip.length === 5 && zipValidation && zipValidation.valid && (
+                    <p className="text-sm text-green-600 mt-1">✓ {zipValidation.city}, {zipValidation.state}</p>
+                  )}
                 </div>
               </div>
             </div>
