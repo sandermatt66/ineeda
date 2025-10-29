@@ -13,6 +13,7 @@ import Activate from "@/pages/Activate";
 import SearchResults from "@/pages/SearchResults";
 import HowItWorksPage from "@/pages/HowItWorksPage";
 import ProvidersPage from "@/pages/ProvidersPage";
+import Admin from "@/pages/Admin";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -25,6 +26,7 @@ function Router() {
       <Route path="/search" component={SearchResults} />
       <Route path="/how-it-works" component={HowItWorksPage} />
       <Route path="/providers" component={ProvidersPage} />
+      <Route path="/admin" component={Admin} />
       <Route component={NotFound} />
     </Switch>
   );

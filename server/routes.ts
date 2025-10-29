@@ -873,6 +873,55 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Admin endpoint to get all providers with statistics
+  app.get("/api/admin/providers", async (req, res) => {
+    try {
+      const allProviders = await db
+        .select({
+          id: providers.id,
+          companyName: providers.companyName,
+          contactName: providers.contactName,
+          email: providers.email,
+          phone: providers.phone,
+          addressStreet: providers.addressStreet,
+          addressCity: providers.addressCity,
+          addressZip: providers.addressZip,
+          status: providers.status,
+          subscriptionStatus: providers.subscriptionStatus,
+          createdAt: providers.createdAt,
+        })
+        .from(providers)
+        .orderBy(providers.createdAt);
+
+      // Get service and zip code counts for each provider
+      const providersWithCounts = await Promise.all(
+        allProviders.map(async (provider) => {
+          const serviceCount = await db
+            .select({ count: sql<number>`count(*)` })
+            .from(providerServices)
+            .where(eq(providerServices.providerId, provider.id));
+
+          const zipCodeCount = await db
+            .select({ count: sql<number>`count(distinct ${serviceCoverage.zipCode})` })
+            .from(serviceCoverage)
+            .innerJoin(providerServices, eq(serviceCoverage.providerServiceId, providerServices.id))
+            .where(eq(providerServices.providerId, provider.id));
+
+          return {
+            ...provider,
+            serviceCount: Number(serviceCount[0]?.count || 0),
+            zipCodeCount: Number(zipCodeCount[0]?.count || 0),
+          };
+        })
+      );
+
+      res.json(providersWithCounts);
+    } catch (error) {
+      console.error("Error fetching admin providers:", error);
+      res.status(500).json({ error: "Failed to fetch providers" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }
