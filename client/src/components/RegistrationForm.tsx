@@ -431,6 +431,16 @@ export function RegistrationForm() {
                     : 'Select Coverage Area'}
                 </Button>
 
+                {selectedZipCodes.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2" data-testid="selected-zips-list">
+                    {selectedZipCodes.map((zip) => (
+                      <Badge key={zip} variant="secondary" className="text-sm">
+                        {zip}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+
                 {selectedZipCodes.length > 0 && selectedZipCodes.length < 3 && (
                   <Alert className="mt-3">
                     <AlertCircle className="h-4 w-4" />
