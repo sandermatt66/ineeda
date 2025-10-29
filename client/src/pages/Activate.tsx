@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,6 +8,7 @@ import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import EmbeddedPaymentForm from "@/components/EmbeddedPaymentForm";
 import { apiRequest } from "@/lib/queryClient";
+import { useLocation } from "wouter";
 
 interface ProviderData {
   provider: {
@@ -30,10 +31,22 @@ interface ProviderData {
 }
 
 export default function Activate() {
+  const [location] = useLocation();
   const [email, setEmail] = useState("");
   const [lookupAttempted, setLookupAttempted] = useState(false);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+
+  // Pre-fill email from URL query parameter if present
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const emailParam = params.get('email');
+    if (emailParam) {
+      setEmail(emailParam);
+      // Automatically trigger lookup if email is provided
+      setLookupAttempted(true);
+    }
+  }, [location]);
 
   const { data: providerData, error, isLoading } = useQuery<ProviderData>({
     queryKey: [`/api/provider-by-email?email=${email}`],
