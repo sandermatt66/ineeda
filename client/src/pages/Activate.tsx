@@ -36,7 +36,7 @@ export default function Activate() {
   const [isProcessing, setIsProcessing] = useState(false);
 
   const { data: providerData, error, isLoading } = useQuery<ProviderData>({
-    queryKey: ['/api/provider-by-email', email],
+    queryKey: [`/api/provider-by-email?email=${email}`],
     enabled: lookupAttempted && !!email,
     retry: false,
   });
