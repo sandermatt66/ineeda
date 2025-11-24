@@ -9,24 +9,24 @@ export function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b" style={{ backgroundColor: '#688c7e' }}>
+    <header className="sticky top-0 z-50 w-full border-b bg-white">
       <div className="container mx-auto px-4">
         <div className="flex h-16 items-center justify-between">
           <Link href="/" className="flex items-center gap-2">
             <div className="flex items-center gap-2">
               <img src={logoIcon} alt="I Need A" className="h-8 w-8 object-contain" />
-              <span className="font-bold text-xl text-white">I Need A...</span>
+              <span className="font-bold text-xl text-foreground">I Need A...</span>
             </div>
           </Link>
 
           <nav className="hidden md:flex items-center gap-6">
-            <Link href="/" className="text-sm font-medium hover-elevate px-3 py-2 rounded-md text-white" data-testid="link-for-users">
+            <Link href="/" className="text-sm font-medium hover-elevate px-3 py-2 rounded-md" data-testid="link-for-users">
               For Users
             </Link>
-            <Link href="/providers" className="text-sm font-medium hover-elevate px-3 py-2 rounded-md text-white" data-testid="link-for-providers">
+            <Link href="/providers" className="text-sm font-medium hover-elevate px-3 py-2 rounded-md" data-testid="link-for-providers">
               For Providers
             </Link>
-            <Link href="/how-it-works" className="text-sm font-medium hover-elevate px-3 py-2 rounded-md text-white" data-testid="link-how-it-works">
+            <Link href="/how-it-works" className="text-sm font-medium hover-elevate px-3 py-2 rounded-md" data-testid="link-how-it-works">
               How It Works
             </Link>
             <ThemeToggle />
@@ -50,13 +50,13 @@ export function Header() {
 
         {mobileMenuOpen && (
           <nav className="md:hidden py-4 border-t flex flex-col gap-2">
-            <Link href="/" className="text-sm font-medium hover-elevate px-3 py-2 rounded-md text-white">
+            <Link href="/" className="text-sm font-medium hover-elevate px-3 py-2 rounded-md">
               For Users
             </Link>
-            <Link href="/providers" className="text-sm font-medium hover-elevate px-3 py-2 rounded-md text-white">
+            <Link href="/providers" className="text-sm font-medium hover-elevate px-3 py-2 rounded-md">
               For Providers
             </Link>
-            <Link href="/how-it-works" className="text-sm font-medium hover-elevate px-3 py-2 rounded-md text-white">
+            <Link href="/how-it-works" className="text-sm font-medium hover-elevate px-3 py-2 rounded-md">
               How It Works
             </Link>
             <Button asChild className="mt-2">
