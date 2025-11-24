@@ -1,4 +1,4 @@
-import searchIcon from "@assets/serviceseek icon_1761152449818.png";
+import searchIcon from "@assets/ineeda png_1763942831167.png";
 import matchIcon from "@assets/provider icon.png";
 import connectIcon from "@assets/chat icon.png";
 
