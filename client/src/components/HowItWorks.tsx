@@ -30,15 +30,12 @@ export function HowItWorks() {
 
         <div className="grid md:grid-cols-3 gap-12 max-w-5xl mx-auto">
           {steps.map((step, index) => (
-            <div key={index} className="text-center relative">
+            <div key={index} className="text-center">
               <div className="inline-flex items-center justify-center w-24 h-24 mb-6">
                 <img src={step.image} alt={step.title} className="w-24 h-24 object-contain" />
               </div>
               <h3 className="text-2xl font-semibold mb-3">{step.title}</h3>
               <p className="text-muted-foreground leading-relaxed">{step.description}</p>
-              {index < steps.length - 1 && (
-                <div className="hidden md:block absolute top-12 left-[60%] w-[80%] border-t-2 border-dashed border-muted" />
-              )}
             </div>
           ))}
         </div>
