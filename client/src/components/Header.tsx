@@ -14,7 +14,7 @@ export function Header() {
         <div className="flex h-16 items-center justify-between">
           <Link href="/" className="flex items-center gap-2">
             <div className="flex items-center gap-2">
-              <img src={logoIcon} alt="I Need A" className="h-8 w-8 object-contain" />
+              <img src={logoIcon} alt="I Need A" className="h-12 w-12 object-contain" />
               <span className="font-bold text-xl text-foreground">I Need A...</span>
             </div>
           </Link>
