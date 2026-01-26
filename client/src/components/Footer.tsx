@@ -49,8 +49,8 @@ export function Footer() {
           </div>
         </div>
 
-        <div className="mt-8 pt-8 border-t flex flex-col md:flex-row items-center justify-between gap-4 text-sm text-muted-foreground">
-          <div className="flex items-center gap-4">
+        <div className="mt-8 pt-8 border-t flex flex-col md:flex-row items-center justify-center relative text-sm text-muted-foreground">
+          <div className="md:absolute md:left-0">
             <a href="https://www.liquidiron.dev" target="_blank" rel="noopener noreferrer" className="hover:opacity-80 transition-opacity">
               <img 
                 src={liquidIronLogo} 
@@ -59,8 +59,8 @@ export function Footer() {
                 data-testid="img-liquidiron-logo"
               />
             </a>
-            <span>© 2026 I Need A is a service of Mint Ventures, Inc. All rights reserved.</span>
           </div>
+          <span className="text-center">© 2026 I Need A is a service of Mint Ventures, Inc. All rights reserved.</span>
         </div>
       </div>
     </footer>
