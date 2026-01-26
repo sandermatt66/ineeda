@@ -48,8 +48,18 @@ export function Footer() {
           </div>
         </div>
 
-        <div className="mt-8 pt-8 border-t text-center text-sm text-muted-foreground">
-          © 2024 I Need A is a service of Mint Ventures, Inc. All rights reserved.
+        <div className="mt-8 pt-8 border-t flex flex-col md:flex-row items-center justify-between gap-4 text-sm text-muted-foreground">
+          <div className="flex items-center gap-4">
+            <a href="https://www.liquidiron.dev" target="_blank" rel="noopener noreferrer" className="hover:opacity-80 transition-opacity">
+              <img 
+                src="/attached_assets/liquidiron_B_1769445108445.png" 
+                alt="LiquidIron Logo" 
+                className="h-8 w-auto"
+                data-testid="img-liquidiron-logo"
+              />
+            </a>
+            <span>© 2026 I Need A is a service of Mint Ventures, Inc. All rights reserved.</span>
+          </div>
         </div>
       </div>
     </footer>
