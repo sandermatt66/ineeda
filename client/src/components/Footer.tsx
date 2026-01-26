@@ -55,7 +55,7 @@ export function Footer() {
               <img 
                 src={liquidIronLogo} 
                 alt="LiquidIron Logo" 
-                className="h-10 w-auto"
+                style={{ height: '60px', width: 'auto' }}
                 data-testid="img-liquidiron-logo"
               />
             </a>
