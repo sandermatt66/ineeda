@@ -1,4 +1,5 @@
 import { Link } from "wouter";
+import liquidIronLogo from "@assets/liquidiron_B_1769445108445.png";
 
 export function Footer() {
   return (
@@ -52,7 +53,7 @@ export function Footer() {
           <div className="flex items-center gap-4">
             <a href="https://www.liquidiron.dev" target="_blank" rel="noopener noreferrer" className="hover:opacity-80 transition-opacity">
               <img 
-                src="/attached_assets/liquidiron_B_1769445108445.png" 
+                src={liquidIronLogo} 
                 alt="LiquidIron Logo" 
                 className="h-8 w-auto"
                 data-testid="img-liquidiron-logo"
