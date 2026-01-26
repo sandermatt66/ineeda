@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import liquidIronLogo from "@assets/liquidiron_B_1769445108445.png";
+import liquidIronLogo from "@assets/liquidiron_icon_1769445576246.png";
 
 export function Footer() {
   return (
@@ -55,7 +55,7 @@ export function Footer() {
               <img 
                 src={liquidIronLogo} 
                 alt="LiquidIron Logo" 
-                className="h-8 w-auto"
+                className="h-10 w-auto"
                 data-testid="img-liquidiron-logo"
               />
             </a>
