@@ -1,0 +1,16 @@
+{
+  "name": "I Need A... - Service Provider Matching",
+  "short_name": "I Need A",
+  "description": "Connect with verified local service providers",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAFAFA",
+  "theme_color": "#2563EB",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}

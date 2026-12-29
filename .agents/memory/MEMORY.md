@@ -1,0 +1,1 @@
+- [Workflow configuration](workflow-configuration.md) — environment inventory can differ from payment configuration available to managed workflows.

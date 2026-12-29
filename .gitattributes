@@ -1,0 +1,6 @@
+<<<<<<< HEAD
+.migration-backup/public/geojson/ca_california_zip_codes_geo.min.json filter=lfs diff=lfs merge=lfs -text
+.migration-backup/tx_texas_zip_codes_geo.min.json filter=lfs diff=lfs merge=lfs -text
+=======
+artifacts/api-server/public/geojson/ca_california_zip_codes_geo.min.json filter=lfs diff=lfs merge=lfs -text
+>>>>>>> 395bb42 (Port I Need A… into separate web and API workspace artifacts while preserving the existing UI, routes, data, and map assets)

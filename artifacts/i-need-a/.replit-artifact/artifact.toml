@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "I Need A…"
+description = "The existing I Need A… local service marketplace, helping customers find nearby providers and letting service businesses register their coverage areas."
+version = "1.0.0"
+id = "artifacts/i-need-a"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 24402
+
+[services.development]
+run = "pnpm --filter @workspace/i-need-a run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/i-need-a", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/i-need-a/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "24402"
+BASE_PATH = "/"
