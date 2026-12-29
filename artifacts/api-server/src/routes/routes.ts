@@ -999,6 +999,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           addressStreet: providers.addressStreet,
           addressCity: providers.addressCity,
           addressZip: providers.addressZip,
+          primaryServiceZip: providers.primaryServiceZip,
           status: providers.status,
           subscriptionStatus: providers.subscriptionStatus,
           createdAt: providers.createdAt,

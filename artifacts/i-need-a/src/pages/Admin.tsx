@@ -30,6 +30,7 @@ interface Provider {
   addressStreet: string;
   addressCity: string;
   addressZip: string;
+  primaryServiceZip: string | null;
   status: string;
   subscriptionStatus: string | null;
   createdAt: string;
@@ -181,6 +182,7 @@ export default function Admin() {
                   <TableHead>Email</TableHead>
                   <TableHead>Phone</TableHead>
                   <TableHead>Location</TableHead>
+                  <TableHead>Primary Service ZIP</TableHead>
                   <TableHead>Coverage</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Registered</TableHead>
@@ -225,6 +227,9 @@ export default function Admin() {
                           </div>
                         </div>
                       </TableCell>
+                      <TableCell data-testid={`text-service-zip-${provider.id}`}>
+                        {provider.primaryServiceZip}
+                      </TableCell>
                       <TableCell>
                         <div className="text-sm">
                           <div>{provider.serviceCount || 0} services</div>
@@ -254,7 +259,7 @@ export default function Admin() {
                   ))
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={9} className="text-center text-muted-foreground py-8">
+                    <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
                       No providers found
                     </TableCell>
                   </TableRow>
