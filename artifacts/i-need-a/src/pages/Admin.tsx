@@ -89,7 +89,8 @@ export default function Admin() {
     const matchesSearch = 
       provider.companyName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       provider.contactName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      provider.email.toLowerCase().includes(searchTerm.toLowerCase());
+      provider.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (provider.primaryServiceZip?.includes(searchTerm.trim()) ?? false);
     return matchesStatus && matchesSearch;
   });
 
@@ -169,7 +170,7 @@ export default function Admin() {
             <div className="flex gap-2 w-full md:w-auto">
               <div className="flex-1 md:w-64">
                 <Input
-                  placeholder="Search by name or email..."
+                  placeholder="Search by name, email or ZIP..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   data-testid="input-search-providers"
