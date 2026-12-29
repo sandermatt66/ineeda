@@ -82,6 +82,7 @@ export function ZipSelectionDialog({
   const { data, isLoading, isError, error } = useQuery<NearbyZipResponse>({
     queryKey: [`/api/nearby-zips?${nearbyQuery}`],
     enabled: open && centerZip.length === 5 && serviceIds.length > 0,
+    staleTime: 0, // capacity changes as other providers register
   });
 
   const normalizedSearch = search.trim().toLowerCase();
@@ -105,6 +106,10 @@ export function ZipSelectionDialog({
     onOpenChange(false);
   };
 
+  // The primary ZIP is pre-selected, and services can change later, so a selected ZIP may be full.
+  const fullSelectedZips = tempSelectedZips.filter(
+    (zipCode) => data?.zipCodes.find((zip) => zip.zipCode === zipCode)?.isFull,
+  );
   const isValid = tempSelectedZips.length >= 3 && tempSelectedZips.length <= 12;
   const toggleZipCode = (zipCode: string) => {
     if (tempSelectedZips.includes(zipCode)) {
@@ -134,6 +139,15 @@ export function ZipSelectionDialog({
                 {tempSelectedZips.length < 3
                   ? `Minimum 3 zip codes required (currently ${tempSelectedZips.length})`
                   : `Maximum 12 zip codes allowed (currently ${tempSelectedZips.length})`}
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {fullSelectedZips.length > 0 && (
+            <Alert variant="destructive">
+              <AlertCircle className="h-4 w-4" />
+              <AlertDescription>
+                Remove ZIP codes that are at capacity to continue: {fullSelectedZips.join(", ")}
               </AlertDescription>
             </Alert>
           )}
@@ -271,7 +285,7 @@ export function ZipSelectionDialog({
           </Button>
           <Button
             onClick={handleSave}
-            disabled={!isValid || isLoading || isError}
+            disabled={!isValid || fullSelectedZips.length > 0 || isLoading || isError}
             data-testid="button-confirm-zips"
           >
             Confirm Selection

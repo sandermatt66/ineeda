@@ -797,7 +797,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (error instanceof Error) {
         // Check for unique constraint violations (Postgres error code 23505)
         if (error.message.includes('unique') || error.message.includes('23505')) {
-          res.status(409).json({ 
+          res.status(409).json({
             error: "This provider has already registered for this service or zip code combination. Please contact support if you need to modify your registration." 
           });
           return;
@@ -805,7 +805,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         
         // Check for foreign key violations
         if (error.message.includes('foreign key') || error.message.includes('23503')) {
-          res.status(422).json({ 
+          res.status(422).json({
             error: "Invalid service or zip code. Please ensure you selected valid options." 
           });
           return;
