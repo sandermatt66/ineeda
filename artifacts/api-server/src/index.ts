@@ -1,5 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { loadReferenceData } from "./lib/load-reference-data";
 
 const rawPort = process.env["PORT"];
 
@@ -13,6 +14,12 @@ const port = Number(rawPort);
 
 if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
+}
+
+try {
+  await loadReferenceData();
+} catch (err) {
+  logger.error({ err }, "Could not load services and ZIP codes");
 }
 
 app.listen(port, (err) => {
