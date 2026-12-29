@@ -8,39 +8,28 @@ import { apiRequest } from "@/lib/queryClient";
 export default function RegistrationSuccess() {
   const [, setLocation] = useLocation();
   const [isVerifying, setIsVerifying] = useState(true);
+  const [isConfirmed, setIsConfirmed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const searchParams = new URLSearchParams(window.location.search);
   const paymentIntent = searchParams.get("payment_intent");
   const redirectStatus = searchParams.get("redirect_status");
   const isBetaMode = searchParams.get("beta") === "true";
-  const isActivation = searchParams.get("activation") === "true";
-  const providerId = searchParams.get("providerId");
 
   useEffect(() => {
-    const handleSuccess = async () => {
-      // If this is an activation payment, activate the provider
-      if (isActivation && providerId && redirectStatus === "succeeded") {
-        try {
-          await apiRequest("POST", "/api/activate-provider", {
-            providerId: parseInt(providerId, 10)
-          });
-          console.log("Provider activated successfully");
-        } catch (error) {
-          console.error("Error activating provider:", error);
-        }
-      }
+    if (isBetaMode) {
+      const timer = setTimeout(() => setIsVerifying(false), 1500);
+      return () => clearTimeout(timer);
+    }
+    if (!paymentIntent || redirectStatus !== "succeeded") return undefined;
 
-      // Verify the payment succeeded or handle beta mode
-      if (isBetaMode || isActivation || (paymentIntent && redirectStatus === "succeeded")) {
-        setTimeout(() => {
-          setIsVerifying(false);
-        }, 1500);
-      } else {
-        setIsVerifying(false);
-      }
-    };
-
-    handleSuccess();
-  }, [paymentIntent, redirectStatus, isBetaMode, isActivation, providerId]);
+    // The server checks with Stripe; the address bar alone proves nothing.
+    setIsVerifying(true);
+    apiRequest("POST", "/api/activate-provider", { paymentIntentId: paymentIntent })
+      .then(() => setIsConfirmed(true))
+      .catch((error) => console.error("Error activating provider:", error))
+      .finally(() => setIsVerifying(false));
+    return undefined;
+  }, [paymentIntent, redirectStatus, isBetaMode, attempt]);
 
   // Invalid session - not beta and no valid payment
   if (!isBetaMode && (!paymentIntent || redirectStatus !== "succeeded")) {
@@ -155,6 +144,30 @@ export default function RegistrationSuccess() {
               </div>
             </CardContent>
           )}
+        </Card>
+      </div>
+    );
+  }
+
+  if (!isVerifying && !isConfirmed) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+        <Card className="max-w-md w-full">
+          <CardHeader className="text-center">
+            <div className="flex justify-center mb-4">
+              <Clock className="h-16 w-16 text-muted-foreground" />
+            </div>
+            <CardTitle className="text-2xl">Payment Not Confirmed Yet</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4 text-center">
+            <p className="text-muted-foreground" data-testid="text-payment-unconfirmed">
+              We couldn't confirm your payment, so your account is not shown as active. Please don't pay
+              again. Try checking once more, or contact support if this continues.
+            </p>
+            <Button onClick={() => setAttempt((n) => n + 1)} className="w-full" data-testid="button-check-payment">
+              Check Again
+            </Button>
+          </CardContent>
         </Card>
       </div>
     );

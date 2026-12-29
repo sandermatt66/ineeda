@@ -261,7 +261,7 @@ export default function Activate() {
             clientSecret={clientSecret}
             amount={amount}
             isPromotionalPricing={providerData.provider.isPromotionalPricing}
-            returnUrl={`${window.location.origin}/registration-success?activation=true&providerId=${providerData.provider.id}`}
+            returnUrl={`${window.location.origin}/registration-success`}
             billingDetails={{
               name: providerData.provider.contactName,
               address: {

@@ -37,6 +37,8 @@ app.use(
 // Must be mounted before the body parsers: the proxy streams raw bytes.
 app.use(CLERK_PROXY_PATH, clerkProxyMiddleware());
 app.use(cors());
+// Stripe signs the exact bytes, so this route must be read before the JSON parser.
+app.use("/api/stripe-webhook", express.raw({ type: "application/json" }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

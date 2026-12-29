@@ -7,6 +7,7 @@ import { findZipCodesWithinRadiusWithDistances } from "../utils/proximity";
 import { MAX_PROVIDERS_PER_ZIP, countTakenSlots, quoteProvider, quoteSelection, slotKey } from "../utils/capacity";
 import Stripe from "stripe";
 import { publicDirectory } from "../public-path";
+import { activateFromPayment, amountDueCents } from "../utils/activation";
 
 const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY, {
   // Deliberately pinned; the SDK types only allow its own latest version.
@@ -16,7 +17,7 @@ const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SEC
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Missing payment configuration must not prevent browsing or beta registration.
-  app.use(["/api/create-subscription", "/api/activate-payment"], (_req, res, next) => {
+  app.use(["/api/create-subscription", "/api/activate-payment", "/api/activate-provider"], (_req, res, next) => {
     if (!stripe) {
       res.status(503).json({ error: "Payments are unavailable until Stripe is configured." });
       return;
@@ -428,7 +429,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return;
       }
       const isPromotionalPricing = provider.isPromotionalPricing === true;
-      const amount = isPromotionalPricing ? quote.promotionalAnnualCost : quote.monthlyCost;
+      const amountCents = amountDueCents(isPromotionalPricing, quote);
+      const amount = amountCents / 100;
 
       // Create or retrieve Stripe customer
       const customers = await stripe!.customers.list({
@@ -466,7 +468,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               description: '6 months free promotion - Q1 & Q3 free, Q2 & Q4 paid'
             }
           },
-          unit_amount: Math.round(amount * 100), // Convert to cents
+          unit_amount: amountCents,
           recurring: {
             interval: 'year',
           },
@@ -482,7 +484,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               description: 'Month-to-month service coverage'
             }
           },
-          unit_amount: Math.round(amount * 100), // Convert to cents
+          unit_amount: amountCents,
           recurring: {
             interval: 'month',
           },
@@ -493,13 +495,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Create standalone PaymentIntent for the subscription amount
       // This avoids issues with Stripe's subscription invoice payment intent creation
       const paymentIntent = await stripe!.paymentIntents.create({
-        amount: Math.round(amount * 100), // Convert to cents
+        amount: amountCents,
         currency: 'usd',
         customer: customerId,
         // @ts-expect-error valid for the pinned API version, absent from the SDK types
         payment_method_types: ['card'],
         metadata: {
-          providerId: providerId.toString(),
+          providerId: provider.id.toString(),
           isPromotionalPricing: isPromotionalPricing ? 'true' : 'false',
           subscriptionType: isPromotionalPricing ? 'annual_promotional' : 'monthly',
         },
@@ -539,63 +541,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Stripe webhook handler for subscription events
+  // Stripe webhook handler. Unsigned or wrongly signed events are refused.
   app.post("/api/stripe-webhook", async (req, res): Promise<void> => {
-    const sig = req.headers['stripe-signature'] as string;
-    
-    let event;
-    try {
-      // In production, you would verify the webhook signature
-      event = req.body;
-    } catch (err) {
-      console.error("Webhook signature verification failed:", err);
-      res.status(400).send(`Webhook Error: ${err}`);
+    const secret = process.env.STRIPE_WEBHOOK_SECRET;
+    if (!stripe || !secret) {
+      res.status(503).json({ error: "The Stripe webhook is not configured." });
       return;
     }
 
-    // Handle the event
+    let event: Stripe.Event;
+    try {
+      // req.body is the raw Buffer here; see app.ts.
+      event = stripe.webhooks.constructEvent(req.body, req.headers["stripe-signature"] ?? "", secret);
+    } catch (err) {
+      req.log.warn({ err: (err as Error).message }, "Webhook signature verification failed");
+      res.status(400).json({ error: "Invalid signature" });
+      return;
+    }
+
     switch (event.type) {
-      case 'checkout.session.completed':
-        const session = event.data.object;
-        const providerId = parseInt(session.metadata.providerId);
-        const subscriptionId = session.subscription;
-        const customerId = session.customer;
-
-        // Update provider with Stripe customer and subscription IDs
-        await db.update(providers)
-          .set({
-            stripeCustomerId: customerId as string,
-            stripeSubscriptionId: subscriptionId as string,
-            subscriptionStatus: 'active',
-            subscriptionStartDate: new Date(),
-          })
-          .where(eq(providers.id, providerId));
-        
-        console.log(`Provider ${providerId} subscription activated`);
-        break;
-
       case 'payment_intent.succeeded':
-        // Handle successful embedded payment
-        const paymentIntent = event.data.object;
-        
-        // Get providerId from metadata
-        const providerIdFromPayment = paymentIntent.metadata?.providerId;
-        
-        if (providerIdFromPayment) {
-          const provId = parseInt(providerIdFromPayment);
-          
-          // Update provider status to active
-          await db.update(providers)
-            .set({
-              subscriptionStatus: 'active',
-              subscriptionStartDate: new Date(),
-            })
-            .where(eq(providers.id, provId));
-          
-          console.log(`✅ Provider ${provId} payment succeeded - subscription activated`);
-        } else {
-          console.log('⚠️ payment_intent.succeeded event received but no providerId in metadata');
-        }
+        // A thrown error returns 500, so Stripe retries the event.
+        await activateFromPayment(event.data.object);
         break;
 
       case 'customer.subscription.updated':
@@ -946,7 +913,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         res.status(400).json({ error: "All selected ZIP codes are waitlisted. There is nothing to pay." });
         return;
       }
-      const amount = provider.isPromotionalPricing ? quote.promotionalAnnualCost : quote.monthlyCost;
+      const amountCents = amountDueCents(provider.isPromotionalPricing, quote);
+      const amount = amountCents / 100;
 
       // Create or retrieve Stripe customer
       const customers = await stripe!.customers.list({
@@ -970,13 +938,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Create PaymentIntent for activation
       const paymentIntent = await stripe!.paymentIntents.create({
-        amount: Math.round(amount * 100), // Convert to cents
+        amount: amountCents,
         currency: 'usd',
         customer: customerId,
         // @ts-expect-error valid for the pinned API version, absent from the SDK types
         payment_method_types: ['card'],
         metadata: {
-          providerId: providerId.toString(),
+          providerId: provider.id.toString(),
           activationPayment: 'true',
           isPromotionalPricing: provider.isPromotionalPricing ? 'true' : 'false',
         },
@@ -1001,26 +969,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Update provider status to active after successful payment (webhook or direct call)
+  // Activate after checkout. The browser only names the payment; Stripe says whether it was paid.
   app.post("/api/activate-provider", async (req, res): Promise<void> => {
     try {
-      const { providerId } = req.body;
-
-      if (!providerId) {
-        res.status(400).json({ error: "Provider ID is required" });
+      const paymentIntentId = req.body?.paymentIntentId;
+      if (typeof paymentIntentId !== "string" || !/^pi_[A-Za-z0-9]+$/.test(paymentIntentId)) {
+        res.status(400).json({ error: "A payment ID is required" });
         return;
       }
 
-      await db.update(providers)
-        .set({
-          status: 'active',
-          subscriptionStatus: 'active',
-          subscriptionStartDate: new Date()
-        })
-        .where(eq(providers.id, providerId));
+      const result = await activateFromPayment(await stripe!.paymentIntents.retrieve(paymentIntentId));
+      if (result !== "active") {
+        res.status(402).json({ error: "This payment has not been confirmed for activation." });
+        return;
+      }
 
       res.json({ success: true, message: "Provider activated successfully" });
     } catch (error) {
+      if (error instanceof Stripe.errors.StripeInvalidRequestError && error.code === "resource_missing") {
+        res.status(404).json({ error: "Payment not found" });
+        return;
+      }
       console.error("Error activating provider:", error);
       res.status(500).json({ error: "Failed to activate provider" });
     }

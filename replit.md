@@ -38,6 +38,7 @@ _Populate as you build — explicit user instructions worth remembering across s
 
 ## Gotchas
 
+- Providers activate only after the server confirms the payment with Stripe. The `/api/stripe-webhook` endpoint also needs `STRIPE_WEBHOOK_SECRET` (the signing secret of a Stripe webhook for `payment_intent.succeeded`); without it the webhook returns 503.
 - Admin access: set `ADMIN_EMAILS` (comma-separated) to the addresses allowed into `/admin`, then restart the API server (republish for the live app). Each admin signs up at `/sign-up` with a verified address. Unset means nobody has access.
 - New admin endpoints must live under `/api/admin`, which is where sign-in is enforced.
 
