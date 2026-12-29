@@ -28,6 +28,12 @@ interface ProviderData {
   }>;
   totalServices: number;
   totalZipCodes: number;
+  quote: {
+    billableCount: number;
+    monthlyCost: number;
+    promotionalAnnualCost: number;
+    waitlisted: Array<{ serviceId: number; zipCode: string }>;
+  };
 }
 
 export default function Activate() {
@@ -65,14 +71,8 @@ export default function Activate() {
     
     setIsProcessing(true);
     try {
-      const monthlyCost = providerData.totalServices * providerData.totalZipCodes * 10;
-      const amount = providerData.provider.isPromotionalPricing 
-        ? monthlyCost * 6 // Promotional: 6 months
-        : monthlyCost; // Monthly
-
       const response = await apiRequest("POST", "/api/activate-payment", {
         providerId: providerData.provider.id,
-        amount,
         email: providerData.provider.email,
         companyName: providerData.provider.companyName
       });
@@ -91,12 +91,10 @@ export default function Activate() {
     }
   };
 
-  const monthlyCost = providerData 
-    ? providerData.totalServices * providerData.totalZipCodes * 10
-    : 0;
+  const monthlyCost = providerData?.quote.monthlyCost ?? 0;
 
   const amount = providerData?.provider.isPromotionalPricing
-    ? monthlyCost * 6
+    ? providerData.quote.promotionalAnnualCost
     : monthlyCost;
 
   return (
@@ -211,8 +209,13 @@ export default function Activate() {
                     <span className="font-medium">${monthlyCost}/month</span>
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    {providerData.totalServices} service{providerData.totalServices > 1 ? 's' : ''} × {providerData.totalZipCodes} zip code{providerData.totalZipCodes > 1 ? 's' : ''} × $10
+                    {providerData.quote.billableCount} covered service–ZIP combination{providerData.quote.billableCount === 1 ? '' : 's'} × $10
                   </p>
+                  {providerData.quote.waitlisted.length > 0 && (
+                    <p className="text-sm" data-testid="text-waitlisted-zips">
+                      Waitlisted (not charged): {[...new Set(providerData.quote.waitlisted.map((item) => item.zipCode))].join(", ")}
+                    </p>
+                  )}
                 </div>
 
                 {providerData.provider.isPromotionalPricing && (
@@ -242,7 +245,7 @@ export default function Activate() {
 
                 <Button 
                   onClick={handleProceedToPayment}
-                  disabled={isProcessing}
+                  disabled={isProcessing || providerData.quote.billableCount === 0}
                   className="w-full"
                   data-testid="button-proceed-payment"
                 >

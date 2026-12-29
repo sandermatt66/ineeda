@@ -4,6 +4,7 @@ import { db } from "../db";
 import { services, serviceCoverage, zipCodeWaitlist, providers, providerServices, zipCodes } from "@workspace/db";
 import { eq, and, sql, inArray } from "drizzle-orm";
 import { findZipCodesWithinRadiusWithDistances } from "../utils/proximity";
+import { MAX_PROVIDERS_PER_ZIP, countTakenSlots, quoteProvider, quoteSelection, slotKey } from "../utils/capacity";
 import Stripe from "stripe";
 import { publicDirectory } from "../public-path";
 
@@ -278,44 +279,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return;
       }
 
-      const capacityCounts = await db
-        .select({
-          zipCode: serviceCoverage.zipCode,
-          serviceId: providerServices.serviceId,
-          count: sql<number>`count(distinct ${providers.id})`
-        })
-        .from(serviceCoverage)
-        .innerJoin(providerServices, eq(serviceCoverage.providerServiceId, providerServices.id))
-        .innerJoin(providers, eq(providerServices.providerId, providers.id))
-        .where(
-          and(
-            inArray(serviceCoverage.zipCode, zipCodeList),
-            inArray(providerServices.serviceId, serviceIdNums),
-            eq(serviceCoverage.isActive, true),
-            eq(providers.status, "active"),
-            eq(providers.subscriptionStatus, 'active')
-          )
-        )
-        .groupBy(serviceCoverage.zipCode, providerServices.serviceId);
-
-      const capacityMap = new Map<string, Map<number, number>>();
-      for (const capacity of capacityCounts) {
-        const perService = capacityMap.get(capacity.zipCode) ?? new Map<number, number>();
-        perService.set(capacity.serviceId, Number(capacity.count));
-        capacityMap.set(capacity.zipCode, perService);
-      }
+      const takenSlots = await countTakenSlots(db, serviceIdNums, zipCodeList);
 
       // Merge capacity data with zip codes
       const zipCodesWithCapacity = nearbyZips.map(zip => {
-        const perService = capacityMap.get(zip.zipCode);
         const capacityByService = serviceIdNums.map((serviceId) => {
-          const currentCount = perService?.get(serviceId) ?? 0;
+          const currentCount = takenSlots.get(slotKey(serviceId, zip.zipCode)) ?? 0;
           return {
             serviceId,
             currentCount,
-            isFull: currentCount >= 3,
-            availableSlots: Math.max(0, 3 - currentCount),
-            maxCount: 3,
+            isFull: currentCount >= MAX_PROVIDERS_PER_ZIP,
+            availableSlots: Math.max(0, MAX_PROVIDERS_PER_ZIP - currentCount),
+            maxCount: MAX_PROVIDERS_PER_ZIP,
           };
         });
         const currentCount = Math.max(...capacityByService.map((capacity) => capacity.currentCount));
@@ -328,7 +303,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           currentCount,
           isFull,
           availableSlots,
-          maxCount: 3
+          maxCount: MAX_PROVIDERS_PER_ZIP
         };
       });
 
@@ -352,31 +327,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "zipCode and serviceId are required" });
       }
 
-      // Count active providers for this service-zip combination
-      const result = await db
-        .select({ count: sql<number>`count(*)` })
-        .from(serviceCoverage)
-        .innerJoin(providerServices, eq(serviceCoverage.providerServiceId, providerServices.id))
-        .where(
-          and(
-            eq(serviceCoverage.zipCode, zipCode as string),
-            eq(providerServices.serviceId, parseInt(serviceId as string)),
-            eq(serviceCoverage.isActive, true)
-          )
-        );
-
-      const currentCount = Number(result[0]?.count || 0);
-      const isFull = currentCount >= 3;
+      const id = Number(serviceId);
+      if (!Number.isSafeInteger(id) || id <= 0) {
+        return res.status(400).json({ error: "serviceId must be a positive integer" });
+      }
+      const taken = await countTakenSlots(db, [id], [zipCode as string]);
+      const currentCount = taken.get(slotKey(id, zipCode as string)) ?? 0;
 
       res.json({
-        isFull,
+        isFull: currentCount >= MAX_PROVIDERS_PER_ZIP,
         currentCount,
-        maxCount: 3,
-        availableSlots: Math.max(0, 3 - currentCount)
+        maxCount: MAX_PROVIDERS_PER_ZIP,
+        availableSlots: Math.max(0, MAX_PROVIDERS_PER_ZIP - currentCount)
       });
     } catch (error) {
       console.error("Error checking zip capacity:", error);
       res.status(500).json({ error: "Failed to check capacity" });
+    }
+  });
+
+  // Price of a selection before registering; full ZIPs are waitlisted and not charged.
+  app.get("/api/quote", async (req, res): Promise<void> => {
+    try {
+      const serviceIds = [...new Set(String(req.query.serviceIds ?? "").split(",").map(Number))];
+      const zipCodeList = [...new Set(String(req.query.zipCodes ?? "").split(","))];
+      if (
+        serviceIds.some((id) => !Number.isSafeInteger(id) || id <= 0) ||
+        zipCodeList.length > 12 ||
+        zipCodeList.some((zip) => !/^\d{5}$/.test(zip))
+      ) {
+        res.status(400).json({ error: "serviceIds and up to 12 zipCodes are required" });
+        return;
+      }
+      res.json(await quoteSelection(db, serviceIds, zipCodeList));
+    } catch (error) {
+      console.error("Error quoting registration:", error);
+      res.status(500).json({ error: "Failed to calculate the price" });
     }
   });
 
@@ -406,15 +392,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const {
         providerId,
-        amount, // Monthly amount in dollars
-        isPromotionalPricing,
         email,
         companyName
       } = req.body;
 
-      if (!providerId || !amount || !email) {
+      if (!providerId || !email) {
         return res.status(400).json({ error: "Missing required fields" });
       }
+
+      const [provider] = await db
+        .select()
+        .from(providers)
+        .where(and(eq(providers.id, providerId), eq(providers.status, 'pending_payment')));
+      if (!provider) {
+        return res.status(404).json({ error: "Provider not found or already activated" });
+      }
+
+      // The charge is always calculated here, never taken from the browser.
+      const quote = await quoteProvider(provider.id);
+      if (quote.billableCount === 0) {
+        return res.status(400).json({ error: "All selected ZIP codes are waitlisted. There is nothing to pay." });
+      }
+      const isPromotionalPricing = provider.isPromotionalPricing === true;
+      const amount = isPromotionalPricing ? quote.promotionalAnnualCost : quote.monthlyCost;
 
       // Create or retrieve Stripe customer
       const customers = await stripe.customers.list({
@@ -437,7 +437,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       // Create price based on pricing plan
-      // Note: Amount is already calculated correctly on frontend:
       // - For promotional: monthlyCost * 6 (6 months paid annually)
       // - For monthly: monthlyCost (monthly subscription)
       let priceId: string;
@@ -516,7 +515,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ 
         paymentIntentId: paymentIntent.id,
         clientSecret: clientSecret,
-        customerId: customerId
+        customerId: customerId,
+        amount
       });
     } catch (error) {
       console.error("Error creating subscription:", error);
@@ -624,7 +624,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         addressZip,
         primaryServiceZip,
         serviceZipCodes, // Array of { serviceId, zipCodes[] }
-        isPromotionalPricing
+        isPromotionalPricing,
+        acknowledgedWaitlist // "serviceId:zipCode" entries the provider was shown as full
       } = req.body;
 
       // Validate required fields
@@ -704,8 +705,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Check if in beta mode (no payment required)
       const isBetaMode = process.env.BETA_MODE === 'true';
 
+      const [duplicate] = await db
+        .select({ id: providers.id })
+        .from(providers)
+        .where(eq(providers.email, email));
+      if (duplicate) {
+        res.status(409).json({
+          error: "This email is already registered. Use the activation page to finish payment, or contact support."
+        });
+        return;
+      }
+
       // Wrap entire registration in a transaction to prevent race conditions
       const result = await db.transaction(async (tx) => {
+        const serviceIds = requestedServiceIds as number[];
+
+        // Advisory locks serialize registrations per (service, ZIP), even when no rows exist yet.
+        // Lock ID = serviceId * 100000 + ZIP (assumes serviceId < 100,000). Sorted to avoid deadlocks.
+        const lockIds = serviceIds
+          .flatMap((serviceId) => firstCoverage.map((zip: string) => serviceId * 100000 + parseInt(zip)))
+          .sort((a, b) => a - b);
+        for (const lockId of lockIds) {
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(${lockId})`);
+        }
+
+        const quote = await quoteSelection(tx, serviceIds, firstCoverage);
+        const waitlisted = new Set(quote.waitlisted.map((item) => slotKey(item.serviceId, item.zipCode)));
+        const acknowledged = new Set(Array.isArray(acknowledgedWaitlist) ? acknowledgedWaitlist : []);
+        // Save nothing unless the provider saw exactly the ZIPs (and so the price) that apply now.
+        if (waitlisted.size !== acknowledged.size || [...waitlisted].some((key) => !acknowledged.has(key))) {
+          return { quoteChanged: true as const, quote };
+        }
+
         // Create provider
         const [provider] = await tx.insert(providers).values({
           companyName,
@@ -731,60 +762,39 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
           // Add zip code coverage for this service
           for (const zipCode of serviceData.zipCodes) {
-            // Use PostgreSQL advisory lock to serialize access per (serviceId, zipCode)
-            // This prevents race conditions even when no rows exist yet
-            // Lock ID calculation: (serviceId * 100000) + zipCode
-            // Assumption: serviceId < 100,000 and zipCode is a 5-digit number (max 99999)
-            // This ensures unique lock IDs for each (service, zip) combination
-            // Example: serviceId=5, zipCode=90210 → lockId = 590210
-            const lockId = (serviceData.serviceId * 100000) + parseInt(zipCode);
-            
-            // Acquire advisory lock for this (service, zip) combination
-            // This blocks concurrent transactions, preventing them from bypassing the 3-provider limit
-            await tx.execute(sql`SELECT pg_advisory_xact_lock(${lockId})`);
-
-            // Now count existing providers for this service+zip
-            const existingCoverage = await tx
-              .select({
-                id: serviceCoverage.id,
-                providerServiceId: serviceCoverage.providerServiceId
-              })
-              .from(serviceCoverage)
-              .innerJoin(providerServices, eq(serviceCoverage.providerServiceId, providerServices.id))
-              .where(
-                and(
-                  eq(serviceCoverage.zipCode, zipCode),
-                  eq(providerServices.serviceId, serviceData.serviceId),
-                  eq(serviceCoverage.isActive, true)
-                )
-              );
-
-            const currentCount = existingCoverage.length;
-
-            if (currentCount < 3) {
-              // Add coverage - unique constraint prevents duplicates
-              await tx.insert(serviceCoverage).values({
-                providerServiceId: providerService.id,
-                zipCode,
-                isActive: true
-              });
-            } else {
-              // Add to waitlist
+            if (waitlisted.has(slotKey(serviceData.serviceId, zipCode))) {
               await tx.insert(zipCodeWaitlist).values({
                 providerServiceId: providerService.id,
                 zipCode,
                 notified: false
               });
+            } else {
+              // Unique constraint prevents duplicates
+              await tx.insert(serviceCoverage).values({
+                providerServiceId: providerService.id,
+                zipCode,
+                isActive: true
+              });
             }
           }
         }
 
-        return { providerId: provider.id };
+        return { quoteChanged: false as const, providerId: provider.id, quote };
       });
+
+      if (result.quoteChanged) {
+        res.status(409).json({
+          error: "ZIP code availability changed. Review the updated price and submit again.",
+          quoteChanged: true,
+          quote: result.quote
+        });
+        return;
+      }
 
       res.json({
         success: true,
         providerId: result.providerId,
+        quote: result.quote,
         isBetaMode,
         message: isBetaMode 
           ? "Registration successful! You'll receive payment instructions when we launch." 
@@ -874,7 +884,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         },
         services: providerServicesData,
         totalServices: providerServicesData.length,
-        totalZipCodes: allZipCodes.size
+        totalZipCodes: allZipCodes.size,
+        quote: await quoteProvider(provider.id)
       });
     } catch (error) {
       console.error("Error looking up provider:", error);
@@ -887,12 +898,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const {
         providerId,
-        amount, // Monthly or annual amount calculated on frontend
         email,
         companyName
       } = req.body;
 
-      if (!providerId || !amount || !email) {
+      if (!providerId || !email) {
         return res.status(400).json({ error: "Missing required fields" });
       }
 
@@ -910,6 +920,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!provider) {
         return res.status(404).json({ error: "Provider not found or already activated" });
       }
+
+      const quote = await quoteProvider(provider.id);
+      if (quote.billableCount === 0) {
+        return res.status(400).json({ error: "All selected ZIP codes are waitlisted. There is nothing to pay." });
+      }
+      const amount = provider.isPromotionalPricing ? quote.promotionalAnnualCost : quote.monthlyCost;
 
       // Create or retrieve Stripe customer
       const customers = await stripe.customers.list({
@@ -954,7 +970,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       res.json({
         clientSecret: paymentIntent.client_secret,
-        customerId
+        customerId,
+        amount
       });
     } catch (error) {
       console.error("Error creating activation payment:", error);

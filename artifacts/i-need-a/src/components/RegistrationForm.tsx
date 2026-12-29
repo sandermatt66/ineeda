@@ -25,6 +25,13 @@ interface ServiceZipCodes {
   zipCodes: string[];
 }
 
+interface Quote {
+  billableCount: number;
+  monthlyCost: number;
+  promotionalAnnualCost: number;
+  waitlisted: Array<{ serviceId: number; zipCode: string }>;
+}
+
 interface ZipValidation {
   valid: boolean;
   city?: string;
@@ -47,7 +54,8 @@ export function RegistrationForm() {
   const [usePromotionalPricing, setUsePromotionalPricing] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
-  const [providerId, setProviderId] = useState<number | null>(null);
+  // Server-confirmed price and waitlist, frozen once the registration is saved.
+  const [confirmed, setConfirmed] = useState<{ quote: Quote; amount: number } | null>(null);
   const [showZipDialog, setShowZipDialog] = useState(false);
   const [zipValidationError, setZipValidationError] = useState<string | null>(null);
   const lastValidPrimaryZip = useRef<string | null>(null);
@@ -90,6 +98,19 @@ export function RegistrationForm() {
     lastValidPrimaryZip.current = primaryServiceZip;
   }, [primaryServiceZip, primaryZipValidation?.valid]);
 
+  // The server decides which ZIPs are full and what gets charged.
+  const quoteParams = new URLSearchParams({
+    serviceIds: [...selectedServiceIds].sort((a, b) => a - b).join(","),
+    zipCodes: selectedZipCodes.join(","),
+  }).toString();
+  const quoteQuery = useQuery<Quote>({
+    queryKey: [`/api/quote?${quoteParams}`],
+    enabled: step === 3 && !confirmed && selectedServiceIds.length > 0 &&
+      selectedZipCodes.length >= 3 && selectedZipCodes.length <= 12,
+    staleTime: 0,
+  });
+  const quote = confirmed?.quote ?? quoteQuery.data;
+
   // Mutation to register provider and get provider ID
   const registerMutation = useMutation({
     mutationFn: async () => {
@@ -103,7 +124,13 @@ export function RegistrationForm() {
         };
       });
 
-      const response = await apiRequest("POST", "/api/register", {
+      // fetch rather than apiRequest, so the body of a 409 response can be read
+      const response = await fetch("/api/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+        acknowledgedWaitlist: quote?.waitlisted.map((item) => `${item.serviceId}:${item.zipCode}`),
         companyName,
         contactName,
         email,
@@ -114,9 +141,11 @@ export function RegistrationForm() {
         primaryServiceZip,
         serviceZipCodes,
         isPromotionalPricing: usePromotionalPricing
+        })
       });
       const data = await response.json();
       if (!response.ok) {
+        if (data.quoteChanged) await quoteQuery.refetch();
         throw new Error(data.error || "Registration failed");
       }
       return data;
@@ -128,8 +157,6 @@ export function RegistrationForm() {
     mutationFn: async (providerId: number) => {
       const response = await apiRequest("POST", "/api/create-subscription", {
         providerId,
-        amount: usePromotionalPricing ? promotionalAnnualCost : monthlyCost,
-        isPromotionalPricing: usePromotionalPricing,
         email,
         companyName
       });
@@ -151,11 +178,29 @@ export function RegistrationForm() {
     });
   };
 
-  // Calculate pricing based on total zip codes and services
-  const monthlyCost = selectedServiceIds.length * selectedZipCodes.length * 10;
+  const billableCount = quote?.billableCount ?? 0;
+  const monthlyCost = quote?.monthlyCost ?? 0;
+  const nothingToPay = quote !== undefined && billableCount === 0;
+  const waitlistByService = selectedServiceIds
+    .map((serviceId) => ({
+      name: services.find((s) => s.id === serviceId)?.name ?? "Selected service",
+      zips: quote?.waitlisted.filter((item) => item.serviceId === serviceId).map((item) => item.zipCode) ?? [],
+    }))
+    .filter((entry) => entry.zips.length > 0);
+  const waitlistNotice = waitlistByService.length > 0 && (
+    <Alert data-testid="alert-waitlisted-zips">
+      <AlertCircle className="h-4 w-4" />
+      <AlertDescription>
+        <p className="font-semibold">Some ZIP codes are full. You will not be charged for them.</p>
+        {waitlistByService.map((entry) => (
+          <p key={entry.name}>Waitlist for {entry.name}: {entry.zips.join(", ")}</p>
+        ))}
+      </AlertDescription>
+    </Alert>
+  );
 
   // Promotional pricing: 6 months free over 1 year (Q1 free, Q2 paid, Q3 free, Q4 paid)
-  const promotionalAnnualCost = monthlyCost * 6; // Only pay for 6 months
+  const promotionalAnnualCost = quote?.promotionalAnnualCost ?? 0; // Only pay for 6 months
   const regularAnnualCost = monthlyCost * 12;
   const annualSavings = regularAnnualCost - promotionalAnnualCost;
 
@@ -175,6 +220,13 @@ export function RegistrationForm() {
       
       if (!registerData.success || !registerData.providerId) {
         throw new Error(registerData.message || "Registration failed");
+      }
+
+      // Every ZIP is full: saved to the waitlist, no payment.
+      if (registerData.quote.billableCount === 0) {
+        setConfirmed({ quote: registerData.quote, amount: 0 });
+        setIsSubmitting(false);
+        return;
       }
 
       // Check if in beta mode (no payment required)
@@ -202,7 +254,7 @@ export function RegistrationForm() {
       }
 
       // Step 3: Show embedded payment form
-      setProviderId(registerData.providerId);
+      setConfirmed({ quote: registerData.quote, amount: subscriptionData.amount });
       setClientSecret(subscriptionData.clientSecret);
       setIsSubmitting(false);
       
@@ -482,7 +534,17 @@ export function RegistrationForm() {
         </Card>
       )}
 
-      {step === 3 && !clientSecret && (
+      {step === 3 && !clientSecret && confirmed?.amount === 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>You're on the waitlist</CardTitle>
+            <CardDescription>Your registration is saved. You have not been charged.</CardDescription>
+          </CardHeader>
+          <CardContent>{waitlistNotice}</CardContent>
+        </Card>
+      )}
+
+      {step === 3 && !clientSecret && confirmed?.amount !== 0 && (
         <Card>
           <CardContent className="space-y-6 pt-6">
             <div className="space-y-4">
@@ -537,20 +599,34 @@ export function RegistrationForm() {
                 )}
               </div>
 
-              {selectedZipCodes.length >= 3 && selectedZipCodes.length <= 12 && (
+              {quoteQuery.isError && (
+                <Alert variant="destructive">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertDescription>
+                    The price could not be calculated.{" "}
+                    <button type="button" className="underline" onClick={() => quoteQuery.refetch()}>Try again</button>
+                  </AlertDescription>
+                </Alert>
+              )}
+              {quoteQuery.isLoading && (
+                <p className="text-sm text-muted-foreground">Checking availability and price…</p>
+              )}
+              {quote && selectedZipCodes.length >= 3 && waitlistNotice}
+
+              {quote && selectedZipCodes.length >= 3 && selectedZipCodes.length <= 12 && (
                 <div className="pt-4 border-t">
                   <div className="flex justify-between items-center mb-2">
                     <span className="font-semibold">Total Monthly Cost:</span>
                     <span className="text-2xl font-bold text-primary">${monthlyCost}/month</span>
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    {selectedServiceIds.length} service{selectedServiceIds.length > 1 ? 's' : ''} × {selectedZipCodes.length} zip code{selectedZipCodes.length > 1 ? 's' : ''} × $10 = ${monthlyCost}/month
+                    {billableCount} available service–ZIP combination{billableCount === 1 ? '' : 's'} × $10 = ${monthlyCost}/month
                   </p>
                 </div>
               )}
             </div>
 
-            {selectedZipCodes.length >= 3 && selectedZipCodes.length <= 12 && (
+            {quote && !nothingToPay && selectedZipCodes.length >= 3 && selectedZipCodes.length <= 12 && (
               <>
                 <div className="space-y-4 border-t pt-4">
                   <div 
@@ -661,9 +737,9 @@ export function RegistrationForm() {
                 className="w-full" 
                 data-testid="button-complete-registration"
                 onClick={handleCompleteRegistration}
-                disabled={isSubmitting || selectedZipCodes.length < 3 || selectedZipCodes.length > 12}
+                disabled={isSubmitting || !quote || quoteQuery.isFetching || selectedZipCodes.length < 3 || selectedZipCodes.length > 12}
               >
-                {isSubmitting ? "Processing..." : "Complete Registration & Pay"}
+                {isSubmitting ? "Processing..." : nothingToPay ? "Join Waitlist (no charge)" : "Complete Registration & Pay"}
               </Button>
             </div>
           </CardContent>
@@ -710,13 +786,14 @@ export function RegistrationForm() {
                   </span>
                 </div>
               </div>
+              {waitlistNotice && <div className="mt-4">{waitlistNotice}</div>}
             </CardContent>
           </Card>
 
           <EmbeddedPaymentForm
             clientSecret={clientSecret}
             onSuccess={handlePaymentSuccess}
-            amount={usePromotionalPricing ? promotionalAnnualCost : monthlyCost}
+            amount={confirmed?.amount ?? 0}
             isPromotionalPricing={usePromotionalPricing}
             billingDetails={{
               name: contactName,
