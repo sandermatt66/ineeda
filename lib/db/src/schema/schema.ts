@@ -53,6 +53,7 @@ export const providers = pgTable("providers", {
   addressStreet: text("address_street").notNull(),
   addressCity: text("address_city").notNull(),
   addressZip: varchar("address_zip", { length: 5 }).notNull(),
+  primaryServiceZip: varchar("primary_service_zip", { length: 5 }).references(() => zipCodes.zipCode),
   status: text("status").default("pending_payment").notNull(), // pending_payment, active, inactive
   stripeCustomerId: text("stripe_customer_id"),
   stripeSubscriptionId: text("stripe_subscription_id"),

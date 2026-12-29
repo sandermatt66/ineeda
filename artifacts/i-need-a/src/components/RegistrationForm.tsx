@@ -25,6 +25,13 @@ interface ServiceZipCodes {
   zipCodes: string[];
 }
 
+interface ZipValidation {
+  valid: boolean;
+  city?: string;
+  state?: string;
+  error?: string;
+}
+
 export function RegistrationForm() {
   const [step, setStep] = useState(1);
   const [companyName, setCompanyName] = useState("");
@@ -34,6 +41,7 @@ export function RegistrationForm() {
   const [addressStreet, setAddressStreet] = useState("");
   const [addressCity, setAddressCity] = useState("");
   const [addressZip, setAddressZip] = useState("");
+  const [primaryServiceZip, setPrimaryServiceZip] = useState("");
   const [selectedServiceIds, setSelectedServiceIds] = useState<number[]>([]);
   const [selectedZipCodes, setSelectedZipCodes] = useState<string[]>([]);
   const [usePromotionalPricing, setUsePromotionalPricing] = useState(true);
@@ -42,6 +50,7 @@ export function RegistrationForm() {
   const [providerId, setProviderId] = useState<number | null>(null);
   const [showZipDialog, setShowZipDialog] = useState(false);
   const [zipValidationError, setZipValidationError] = useState<string | null>(null);
+  const lastValidPrimaryZip = useRef<string | null>(null);
   
   const { toast } = useToast();
 
@@ -50,11 +59,36 @@ export function RegistrationForm() {
   });
 
   // Validate zip code exists in database
-  const { data: zipValidation, isLoading: isValidatingZip } = useQuery({
+  const { data: zipValidation, isLoading: isValidatingZip } = useQuery<ZipValidation>({
     queryKey: [`/api/validate-zip?zip=${addressZip}`],
     enabled: addressZip.length === 5,
     retry: false,
   });
+
+  const {
+    data: primaryZipValidation,
+    isLoading: isValidatingPrimaryZip,
+  } = useQuery<ZipValidation>({
+    queryKey: [`/api/validate-zip?zip=${primaryServiceZip}`],
+    enabled: primaryServiceZip.length === 5,
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (primaryServiceZip.length !== 5 || primaryZipValidation?.valid !== true) return;
+
+    const previousPrimaryZip = lastValidPrimaryZip.current;
+    setSelectedZipCodes((current) => {
+      if (previousPrimaryZip && previousPrimaryZip !== primaryServiceZip && current.includes(previousPrimaryZip)) {
+        return [...new Set(current.map((zip) => zip === previousPrimaryZip ? primaryServiceZip : zip))].slice(0, 12);
+      }
+      if (!current.includes(primaryServiceZip)) {
+        return [primaryServiceZip, ...current].slice(0, 12);
+      }
+      return current;
+    });
+    lastValidPrimaryZip.current = primaryServiceZip;
+  }, [primaryServiceZip, primaryZipValidation?.valid]);
 
   // Mutation to register provider and get provider ID
   const registerMutation = useMutation({
@@ -77,6 +111,7 @@ export function RegistrationForm() {
         addressStreet,
         addressCity,
         addressZip,
+        primaryServiceZip,
         serviceZipCodes,
         isPromotionalPricing: usePromotionalPricing
       });
@@ -126,7 +161,8 @@ export function RegistrationForm() {
 
   // Check if zip is valid
   const isZipValid = zipValidation && zipValidation.valid === true;
-  const canProceedToStep2 = companyName && contactName && email && phone && addressStreet && addressCity && addressZip.length === 5 && isZipValid && !isValidatingZip;
+  const isPrimaryServiceZipValid = primaryZipValidation?.valid === true;
+  const canProceedToStep2 = companyName && contactName && email && phone && addressStreet && addressCity && addressZip.length === 5 && isZipValid && !isValidatingZip && primaryServiceZip.length === 5 && isPrimaryServiceZipValid && !isValidatingPrimaryZip;
   const canProceedToStep3 = selectedServiceIds.length > 0;
 
   const handleCompleteRegistration = async () => {
@@ -338,6 +374,42 @@ export function RegistrationForm() {
                   )}
                 </div>
               </div>
+            </div>
+
+            <div className="space-y-3 border-t pt-4">
+              <div>
+                <Label htmlFor="primaryServiceZip">Primary Service ZIP Code</Label>
+                <p className="text-sm text-muted-foreground">
+                  Where your team primarily provides services. This can differ from your business address.
+                </p>
+              </div>
+              <Input
+                id="primaryServiceZip"
+                type="text"
+                inputMode="numeric"
+                value={primaryServiceZip}
+                onChange={(event) => {
+                  const value = event.target.value.replace(/\D/g, "").slice(0, 5);
+                  setPrimaryServiceZip(value);
+                }}
+                placeholder="10001"
+                maxLength={5}
+                data-testid="input-primary-service-zip"
+                className={primaryServiceZip.length === 5 && primaryZipValidation && !primaryZipValidation.valid ? "border-destructive" : ""}
+              />
+              {primaryServiceZip.length === 5 && isValidatingPrimaryZip && (
+                <p className="text-sm text-muted-foreground">Validating primary service ZIP…</p>
+              )}
+              {primaryServiceZip.length === 5 && primaryZipValidation && !primaryZipValidation.valid && (
+                <p className="text-sm text-destructive">
+                  {primaryZipValidation.error || "Invalid ZIP code"}
+                </p>
+              )}
+              {primaryServiceZip.length === 5 && isPrimaryServiceZipValid && (
+                <p className="text-sm text-green-600">
+                  ✓ {primaryZipValidation.city}, {primaryZipValidation.state}
+                </p>
+              )}
             </div>
 
             <Button 
@@ -552,6 +624,10 @@ export function RegistrationForm() {
                       <span className="font-medium">{companyName}</span>
                     </div>
                     <div className="flex justify-between">
+                      <span className="text-muted-foreground">Primary service ZIP:</span>
+                      <span className="font-medium">{primaryServiceZip}</span>
+                    </div>
+                    <div className="flex justify-between">
                       <span className="text-muted-foreground">Services:</span>
                       <span className="font-medium">{selectedServiceIds.length}</span>
                     </div>
@@ -611,6 +687,10 @@ export function RegistrationForm() {
                   <span className="text-muted-foreground">Contact:</span>
                   <span className="font-medium">{contactName}</span>
                 </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Primary service ZIP:</span>
+                      <span className="font-medium">{primaryServiceZip}</span>
+                    </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Email:</span>
                   <span className="font-medium">{email}</span>
@@ -654,8 +734,8 @@ export function RegistrationForm() {
       <ZipSelectionDialog
         open={showZipDialog}
         onOpenChange={setShowZipDialog}
-        centerZip={addressZip}
-        serviceIds={selectedServiceIds}
+        centerZip={primaryServiceZip}
+        services={services.filter((service) => selectedServiceIds.includes(service.id))}
         selectedZipCodes={selectedZipCodes}
         onZipCodesChange={setSelectedZipCodes}
       />

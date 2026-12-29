@@ -186,31 +186,55 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Get nearby zip codes with capacity info for map selector
-  app.get("/api/nearby-zips", async (req, res) => {
+  // Get nearby ZIP codes and capacity across the services selected by a provider.
+  app.get("/api/nearby-zips", async (req, res): Promise<void> => {
     try {
-      const { centerZip, serviceId, radiusMiles = 25 } = req.query;
+      const { centerZip, radiusMiles = 25 } = req.query;
+      const rawServiceIds = req.query.serviceIds ?? req.query.serviceId;
 
-      if (!centerZip || !serviceId) {
-        return res.status(400).json({ error: "centerZip and serviceId are required" });
+      if (typeof centerZip !== "string" || !rawServiceIds) {
+        res.status(400).json({ error: "centerZip and serviceIds are required" });
+        return;
       }
 
-      // Validate and coerce inputs
+      if (!/^\d{5}$/.test(centerZip)) {
+        res.status(400).json({ error: "centerZip must be a 5-digit ZIP code" });
+        return;
+      }
+
       const radiusMilesNum = Math.max(1, Math.min(100, Number(radiusMiles) || 25));
-      const serviceIdNum = parseInt(serviceId as string);
-      if (isNaN(serviceIdNum)) {
-        return res.status(400).json({ error: "serviceId must be a valid number" });
+      const rawIds = (Array.isArray(rawServiceIds) ? rawServiceIds : [rawServiceIds])
+        .filter((value): value is string => typeof value === "string")
+        .flatMap((value) => value.split(","));
+      const parsedIds = rawIds.map((value) => Number(value));
+      if (
+        parsedIds.length === 0 ||
+        parsedIds.some((value) => !Number.isSafeInteger(value) || value <= 0)
+      ) {
+        res.status(400).json({ error: "serviceIds must contain valid positive integers" });
+        return;
+      }
+      const serviceIdNums = [...new Set(parsedIds)];
+
+      const matchingServices = await db
+        .select({ id: services.id })
+        .from(services)
+        .where(inArray(services.id, serviceIdNums));
+      if (matchingServices.length !== serviceIdNums.length) {
+        res.status(400).json({ error: "One or more service IDs were not found" });
+        return;
       }
 
       // Get center zip coordinates
       const [centerZipData] = await db
         .select()
         .from(zipCodes)
-        .where(eq(zipCodes.zipCode, centerZip as string))
+        .where(eq(zipCodes.zipCode, centerZip))
         .limit(1);
 
       if (!centerZipData) {
-        return res.status(404).json({ error: "Center zip code not found" });
+        res.status(404).json({ error: "Center zip code not found" });
+        return;
       }
 
       const { latitude: centerLat, longitude: centerLon } = centerZipData;
@@ -246,17 +270,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const zipCodeList = nearbyZips.map(z => z.zipCode);
       
       if (zipCodeList.length === 0) {
-        return res.json({
+        res.json({
           centerZip: centerZipData,
           radiusMiles: radiusMilesNum,
           zipCodes: []
         });
+        return;
       }
 
       const capacityCounts = await db
         .select({
           zipCode: serviceCoverage.zipCode,
-          count: sql<number>`count(*)`
+          serviceId: providerServices.serviceId,
+          count: sql<number>`count(distinct ${providers.id})`
         })
         .from(serviceCoverage)
         .innerJoin(providerServices, eq(serviceCoverage.providerServiceId, providerServices.id))
@@ -264,26 +290,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .where(
           and(
             inArray(serviceCoverage.zipCode, zipCodeList),
-            eq(providerServices.serviceId, serviceIdNum),
+            inArray(providerServices.serviceId, serviceIdNums),
             eq(serviceCoverage.isActive, true),
+            eq(providers.status, "active"),
             eq(providers.subscriptionStatus, 'active')
           )
         )
-        .groupBy(serviceCoverage.zipCode);
+        .groupBy(serviceCoverage.zipCode, providerServices.serviceId);
 
-      // Create a map for quick lookup
-      const capacityMap = new Map(
-        capacityCounts.map(c => [c.zipCode, Number(c.count)])
-      );
+      const capacityMap = new Map<string, Map<number, number>>();
+      for (const capacity of capacityCounts) {
+        const perService = capacityMap.get(capacity.zipCode) ?? new Map<number, number>();
+        perService.set(capacity.serviceId, Number(capacity.count));
+        capacityMap.set(capacity.zipCode, perService);
+      }
 
       // Merge capacity data with zip codes
       const zipCodesWithCapacity = nearbyZips.map(zip => {
-        const currentCount = capacityMap.get(zip.zipCode) || 0;
-        const isFull = currentCount >= 3;
-        const availableSlots = Math.max(0, 3 - currentCount);
+        const perService = capacityMap.get(zip.zipCode);
+        const capacityByService = serviceIdNums.map((serviceId) => {
+          const currentCount = perService?.get(serviceId) ?? 0;
+          return {
+            serviceId,
+            currentCount,
+            isFull: currentCount >= 3,
+            availableSlots: Math.max(0, 3 - currentCount),
+            maxCount: 3,
+          };
+        });
+        const currentCount = Math.max(...capacityByService.map((capacity) => capacity.currentCount));
+        const availableSlots = Math.min(...capacityByService.map((capacity) => capacity.availableSlots));
+        const isFull = capacityByService.some((capacity) => capacity.isFull);
 
         return {
           ...zip,
+          capacityByService,
           currentCount,
           isFull,
           availableSlots,
@@ -571,7 +612,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Complete provider registration
-  app.post("/api/register", async (req, res) => {
+  app.post("/api/register", async (req, res): Promise<void> => {
     try {
       const {
         companyName,
@@ -581,19 +622,83 @@ export async function registerRoutes(app: Express): Promise<Server> {
         addressStreet,
         addressCity,
         addressZip,
+        primaryServiceZip,
         serviceZipCodes, // Array of { serviceId, zipCodes[] }
         isPromotionalPricing
       } = req.body;
 
       // Validate required fields
-      if (!companyName || !contactName || !email || !phone || !addressStreet || !addressCity || !addressZip || !serviceZipCodes) {
-        return res.status(400).json({ error: "Missing required fields" });
+      if (!companyName || !contactName || !email || !phone || !addressStreet || !addressCity || !addressZip || !primaryServiceZip || !serviceZipCodes) {
+        res.status(400).json({ error: "Missing required fields" });
+        return;
+      }
+      if (
+        typeof addressZip !== "string" ||
+        !/^\d{5}$/.test(addressZip) ||
+        typeof primaryServiceZip !== "string" ||
+        !/^\d{5}$/.test(primaryServiceZip)
+      ) {
+        res.status(400).json({ error: "Address and primary service ZIP codes must be 5 digits" });
+        return;
+      }
+      if (!Array.isArray(serviceZipCodes) || serviceZipCodes.length === 0) {
+        res.status(400).json({ error: "At least one service and coverage area are required" });
+        return;
+      }
+
+      const firstCoverage = serviceZipCodes[0]?.zipCodes;
+      if (
+        !Array.isArray(firstCoverage) ||
+        firstCoverage.length < 3 ||
+        firstCoverage.length > 12 ||
+        firstCoverage.some((zipCode: unknown) => typeof zipCode !== "string" || !/^\d{5}$/.test(zipCode)) ||
+        new Set(firstCoverage).size !== firstCoverage.length
+      ) {
+        res.status(400).json({ error: "Choose between 3 and 12 unique valid coverage ZIP codes" });
+        return;
+      }
+      const requestedServiceIds = serviceZipCodes.map((serviceData: { serviceId?: unknown }) => serviceData?.serviceId);
+      if (
+        requestedServiceIds.some((serviceId: unknown) => !Number.isSafeInteger(serviceId) || Number(serviceId) <= 0) ||
+        new Set(requestedServiceIds).size !== requestedServiceIds.length
+      ) {
+        res.status(400).json({ error: "Service selections must contain unique valid service IDs" });
+        return;
+      }
+      const coverageMatchesForEveryService = serviceZipCodes.every((serviceData: { zipCodes?: unknown }) =>
+        Array.isArray(serviceData?.zipCodes) &&
+        serviceData.zipCodes.length === firstCoverage.length &&
+        serviceData.zipCodes.every((zipCode: unknown, index: number) => zipCode === firstCoverage[index])
+      );
+      if (!coverageMatchesForEveryService) {
+        res.status(400).json({ error: "All selected services must use the same coverage ZIP codes" });
+        return;
+      }
+
+      const zipCodesToValidate = [...new Set([addressZip, primaryServiceZip, ...firstCoverage])];
+      const existingZipCodes = await db
+        .select({ zipCode: zipCodes.zipCode })
+        .from(zipCodes)
+        .where(inArray(zipCodes.zipCode, zipCodesToValidate));
+      if (existingZipCodes.length !== zipCodesToValidate.length) {
+        res.status(400).json({ error: "Address, primary service, and coverage ZIP codes must exist in the ZIP database" });
+        return;
+      }
+
+      const existingServices = await db
+        .select({ id: services.id })
+        .from(services)
+        .where(inArray(services.id, requestedServiceIds as number[]));
+      if (existingServices.length !== requestedServiceIds.length) {
+        res.status(400).json({ error: "One or more selected services were not found" });
+        return;
       }
 
       // Validate no PO Box
       const poBoxPattern = /\b(p\.?\s*o\.?|post\s+office)\s*(box|bin)?\b/i;
       if (poBoxPattern.test(addressStreet)) {
-        return res.status(400).json({ error: "PO Boxes are not allowed. Please provide a physical street address." });
+        res.status(400).json({ error: "PO Boxes are not allowed. Please provide a physical street address." });
+        return;
       }
 
       // Check if in beta mode (no payment required)
@@ -610,6 +715,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           addressStreet,
           addressCity,
           addressZip,
+          primaryServiceZip,
           status: isBetaMode ? 'pending_payment' : 'pending_payment', // Will be 'active' after payment
           isPromotionalPricing: isPromotionalPricing || false,
           subscriptionStatus: isBetaMode ? null : 'pending' // Will be updated after Stripe payment
@@ -691,16 +797,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (error instanceof Error) {
         // Check for unique constraint violations (Postgres error code 23505)
         if (error.message.includes('unique') || error.message.includes('23505')) {
-          return res.status(409).json({ 
+          res.status(409).json({ 
             error: "This provider has already registered for this service or zip code combination. Please contact support if you need to modify your registration." 
           });
+          return;
         }
         
         // Check for foreign key violations
         if (error.message.includes('foreign key') || error.message.includes('23503')) {
-          return res.status(422).json({ 
+          res.status(422).json({ 
             error: "Invalid service or zip code. Please ensure you selected valid options." 
           });
+          return;
         }
       }
       
