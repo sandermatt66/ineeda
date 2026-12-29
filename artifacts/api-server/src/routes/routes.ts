@@ -9,6 +9,8 @@ import Stripe from "stripe";
 import { publicDirectory } from "../public-path";
 
 const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY, {
+  // Deliberately pinned; the SDK types only allow its own latest version.
+  // @ts-expect-error
   apiVersion: "2025-09-30.clover",
 }) : null;
 
@@ -23,12 +25,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
   
   // Search for providers by zip code and service type
-  app.get("/api/search", async (req, res) => {
+  app.get("/api/search", async (req, res): Promise<void> => {
     try {
       const { zipCode, serviceType } = req.query;
 
       if (!zipCode || !serviceType) {
-        return res.status(400).json({ error: "zipCode and serviceType are required" });
+        res.status(400).json({ error: "zipCode and serviceType are required" });
+        return;
       }
 
       // Find the service by value (URL-friendly name)
@@ -38,7 +41,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .where(eq(services.value, serviceType as string));
 
       if (!service) {
-        return res.status(404).json({ error: "Service not found" });
+        res.status(404).json({ error: "Service not found" });
+        return;
       }
 
       // Find all zip codes within 10 miles
@@ -46,7 +50,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const zipCodeList = nearbyZips.map(z => z.zipCode);
 
       if (zipCodeList.length === 0) {
-        return res.json({ providers: [], searchZipCode: zipCode });
+        res.json({ providers: [], searchZipCode: zipCode });
+        return;
       }
 
       // Find all active providers covering these zip codes for this service
@@ -124,13 +129,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Serve GeoJSON files with correct content-type
-  app.get("/api/geojson/:filename", async (req, res) => {
+  app.get("/api/geojson/:filename", async (req, res): Promise<void> => {
     try {
       const { filename } = req.params;
       
       // Validate filename to prevent directory traversal
       if (!/^[a-z_]+\.min\.json$/.test(filename)) {
-        return res.status(400).json({ error: "Invalid filename" });
+        res.status(400).json({ error: "Invalid filename" });
+        return;
       }
 
       const fs = await import('fs/promises');
@@ -162,12 +168,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Validate zip code exists in database
-  app.get("/api/validate-zip", async (req, res) => {
+  app.get("/api/validate-zip", async (req, res): Promise<void> => {
     try {
       const { zip } = req.query;
 
       if (!zip || typeof zip !== 'string' || zip.length !== 5) {
-        return res.status(400).json({ valid: false, error: "Invalid zip code format" });
+        res.status(400).json({ valid: false, error: "Invalid zip code format" });
+        return;
       }
 
       const [zipData] = await db
@@ -177,7 +184,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .limit(1);
 
       if (!zipData) {
-        return res.json({ valid: false, error: "Zip code not found in our database" });
+        res.json({ valid: false, error: "Zip code not found in our database" });
+        return;
       }
 
       res.json({ valid: true, city: zipData.city, state: zipData.state });
@@ -319,17 +327,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Check zip code capacity for a specific service
-  app.get("/api/check-zip-capacity", async (req, res) => {
+  app.get("/api/check-zip-capacity", async (req, res): Promise<void> => {
     try {
       const { zipCode, serviceId } = req.query;
 
       if (!zipCode || !serviceId) {
-        return res.status(400).json({ error: "zipCode and serviceId are required" });
+        res.status(400).json({ error: "zipCode and serviceId are required" });
+        return;
       }
 
       const id = Number(serviceId);
       if (!Number.isSafeInteger(id) || id <= 0) {
-        return res.status(400).json({ error: "serviceId must be a positive integer" });
+        res.status(400).json({ error: "serviceId must be a positive integer" });
+        return;
       }
       const taken = await countTakenSlots(db, [id], [zipCode as string]);
       const currentCount = taken.get(slotKey(id, zipCode as string)) ?? 0;
@@ -367,12 +377,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Add to waitlist when zip code is full
-  app.post("/api/waitlist", async (req, res) => {
+  app.post("/api/waitlist", async (req, res): Promise<void> => {
     try {
       const { zipCode, serviceId, providerServiceId } = req.body;
 
       if (!zipCode || !serviceId) {
-        return res.status(400).json({ error: "zipCode and serviceId are required" });
+        res.status(400).json({ error: "zipCode and serviceId are required" });
+        return;
       }
 
       // For now, just acknowledge the waitlist request
@@ -388,7 +399,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Create Stripe subscription with embedded payment (replaces checkout session)
-  app.post("/api/create-subscription", async (req, res) => {
+  app.post("/api/create-subscription", async (req, res): Promise<void> => {
     try {
       const {
         providerId,
@@ -397,7 +408,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       } = req.body;
 
       if (!providerId || !email) {
-        return res.status(400).json({ error: "Missing required fields" });
+        res.status(400).json({ error: "Missing required fields" });
+        return;
       }
 
       const [provider] = await db
@@ -405,19 +417,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .from(providers)
         .where(and(eq(providers.id, providerId), eq(providers.status, 'pending_payment')));
       if (!provider) {
-        return res.status(404).json({ error: "Provider not found or already activated" });
+        res.status(404).json({ error: "Provider not found or already activated" });
+        return;
       }
 
       // The charge is always calculated here, never taken from the browser.
       const quote = await quoteProvider(provider.id);
       if (quote.billableCount === 0) {
-        return res.status(400).json({ error: "All selected ZIP codes are waitlisted. There is nothing to pay." });
+        res.status(400).json({ error: "All selected ZIP codes are waitlisted. There is nothing to pay." });
+        return;
       }
       const isPromotionalPricing = provider.isPromotionalPricing === true;
       const amount = isPromotionalPricing ? quote.promotionalAnnualCost : quote.monthlyCost;
 
       // Create or retrieve Stripe customer
-      const customers = await stripe.customers.list({
+      const customers = await stripe!.customers.list({
         email: email,
         limit: 1
       });
@@ -426,7 +440,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (customers.data.length > 0) {
         customerId = customers.data[0].id;
       } else {
-        const customer = await stripe.customers.create({
+        const customer = await stripe!.customers.create({
           email: email,
           name: companyName,
           metadata: {
@@ -444,7 +458,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (isPromotionalPricing) {
         // 1-year commitment with 6 months free (50% discount)
         // Amount is already the annual charge (6 months worth)
-        const price = await stripe.prices.create({
+        const price = await stripe!.prices.create({
           currency: 'usd',
           product_data: {
             name: '1 Year Service Provider Subscription',
@@ -460,7 +474,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         priceId = price.id;
       } else {
         // Monthly subscription - amount is monthly charge
-        const price = await stripe.prices.create({
+        const price = await stripe!.prices.create({
           currency: 'usd',
           product_data: {
             name: 'Monthly Service Provider Subscription',
@@ -478,10 +492,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Create standalone PaymentIntent for the subscription amount
       // This avoids issues with Stripe's subscription invoice payment intent creation
-      const paymentIntent = await stripe.paymentIntents.create({
+      const paymentIntent = await stripe!.paymentIntents.create({
         amount: Math.round(amount * 100), // Convert to cents
         currency: 'usd',
         customer: customerId,
+        // @ts-expect-error valid for the pinned API version, absent from the SDK types
         payment_method_types: ['card'],
         metadata: {
           providerId: providerId.toString(),
@@ -525,7 +540,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Stripe webhook handler for subscription events
-  app.post("/api/stripe-webhook", async (req, res) => {
+  app.post("/api/stripe-webhook", async (req, res): Promise<void> => {
     const sig = req.headers['stripe-signature'] as string;
     
     let event;
@@ -534,7 +549,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       event = req.body;
     } catch (err) {
       console.error("Webhook signature verification failed:", err);
-      return res.status(400).send(`Webhook Error: ${err}`);
+      res.status(400).send(`Webhook Error: ${err}`);
+      return;
     }
 
     // Handle the event
@@ -827,12 +843,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Lookup provider by email (for activation flow)
-  app.get("/api/provider-by-email", async (req, res) => {
+  app.get("/api/provider-by-email", async (req, res): Promise<void> => {
     try {
       const { email } = req.query;
 
       if (!email) {
-        return res.status(400).json({ error: "Email is required" });
+        res.status(400).json({ error: "Email is required" });
+        return;
       }
 
       // Find provider with pending payment status
@@ -847,9 +864,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         );
 
       if (!provider) {
-        return res.status(404).json({ 
+        res.status(404).json({ 
           error: "No pending registration found for this email. Either you've already activated or haven't registered yet." 
         });
+        return;
       }
 
       // Get provider's services and zip codes
@@ -894,7 +912,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Activate provider account with payment
-  app.post("/api/activate-payment", async (req, res) => {
+  app.post("/api/activate-payment", async (req, res): Promise<void> => {
     try {
       const {
         providerId,
@@ -903,7 +921,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       } = req.body;
 
       if (!providerId || !email) {
-        return res.status(400).json({ error: "Missing required fields" });
+        res.status(400).json({ error: "Missing required fields" });
+        return;
       }
 
       // Verify provider exists and is pending payment
@@ -918,17 +937,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         );
 
       if (!provider) {
-        return res.status(404).json({ error: "Provider not found or already activated" });
+        res.status(404).json({ error: "Provider not found or already activated" });
+        return;
       }
 
       const quote = await quoteProvider(provider.id);
       if (quote.billableCount === 0) {
-        return res.status(400).json({ error: "All selected ZIP codes are waitlisted. There is nothing to pay." });
+        res.status(400).json({ error: "All selected ZIP codes are waitlisted. There is nothing to pay." });
+        return;
       }
       const amount = provider.isPromotionalPricing ? quote.promotionalAnnualCost : quote.monthlyCost;
 
       // Create or retrieve Stripe customer
-      const customers = await stripe.customers.list({
+      const customers = await stripe!.customers.list({
         email: email,
         limit: 1
       });
@@ -937,7 +958,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (customers.data.length > 0) {
         customerId = customers.data[0].id;
       } else {
-        const customer = await stripe.customers.create({
+        const customer = await stripe!.customers.create({
           email: email,
           name: companyName,
           metadata: {
@@ -948,10 +969,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       // Create PaymentIntent for activation
-      const paymentIntent = await stripe.paymentIntents.create({
+      const paymentIntent = await stripe!.paymentIntents.create({
         amount: Math.round(amount * 100), // Convert to cents
         currency: 'usd',
         customer: customerId,
+        // @ts-expect-error valid for the pinned API version, absent from the SDK types
         payment_method_types: ['card'],
         metadata: {
           providerId: providerId.toString(),
@@ -980,12 +1002,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Update provider status to active after successful payment (webhook or direct call)
-  app.post("/api/activate-provider", async (req, res) => {
+  app.post("/api/activate-provider", async (req, res): Promise<void> => {
     try {
       const { providerId } = req.body;
 
       if (!providerId) {
-        return res.status(400).json({ error: "Provider ID is required" });
+        res.status(400).json({ error: "Provider ID is required" });
+        return;
       }
 
       await db.update(providers)

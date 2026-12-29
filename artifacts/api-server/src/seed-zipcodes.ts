@@ -9,11 +9,11 @@ async function seedZipCodes() {
   try {
     // Load coordinate data
     const coordsData = fs.readFileSync('/tmp/us-zip-codes.csv', 'utf-8');
-    const coords = parse(coordsData, { columns: true, skip_empty_lines: true });
+    const coords = parse(coordsData, { columns: true, skip_empty_lines: true }) as Record<string, string>[];
     
     // Load city/state data
     const locationData = fs.readFileSync('/tmp/us-zip-codes-full.csv', 'utf-8');
-    const locations = parse(locationData, { columns: true, skip_empty_lines: true });
+    const locations = parse(locationData, { columns: true, skip_empty_lines: true }) as Record<string, string>[];
     
     // Create lookup map for locations
     const locationMap = new Map();
