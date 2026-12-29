@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useClerk } from "@clerk/react";
 import { Building2, Mail, Phone, MapPin, Calendar, Filter } from "lucide-react";
 
 interface Provider {
@@ -39,11 +40,23 @@ interface Provider {
 }
 
 export default function Admin() {
+  const { signOut } = useClerk();
+  const signOutButton = (
+    <Button
+      variant="outline"
+      onClick={() => signOut({ redirectUrl: import.meta.env.BASE_URL })}
+      data-testid="button-sign-out"
+    >
+      Sign out
+    </Button>
+  );
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [searchTerm, setSearchTerm] = useState("");
 
   const { data: providers, isLoading, error } = useQuery<Provider[]>({
     queryKey: ['/api/admin/providers'],
+    // Don't keep contact details in memory after leaving the page.
+    gcTime: 0,
   });
 
   if (isLoading) {
@@ -55,15 +68,17 @@ export default function Admin() {
   }
 
   if (error) {
+    const denied = error.message.startsWith("403");
     return (
       <div className="container mx-auto py-8">
         <Card>
           <CardHeader>
-            <CardTitle>Error Loading Providers</CardTitle>
+            <CardTitle>{denied ? "Access denied" : "Error Loading Providers"}</CardTitle>
             <CardDescription>
-              {error instanceof Error ? error.message : "Failed to load provider data"}
+              {denied ? "This account is not an admin." : error.message}
             </CardDescription>
           </CardHeader>
+          <CardContent>{signOutButton}</CardContent>
         </Card>
       </div>
     );
@@ -97,11 +112,14 @@ export default function Admin() {
 
   return (
     <div className="container mx-auto py-8 space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold mb-2">Provider Admin Dashboard</h1>
-        <p className="text-muted-foreground">
-          View and manage all registered service providers
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold mb-2">Provider Admin Dashboard</h1>
+          <p className="text-muted-foreground">
+            View and manage all registered service providers
+          </p>
+        </div>
+        {signOutButton}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">

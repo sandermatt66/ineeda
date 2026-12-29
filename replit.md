@@ -38,7 +38,8 @@ _Populate as you build — explicit user instructions worth remembering across s
 
 ## Gotchas
 
-_Populate as you build — sharp edges, "always run X before Y" rules._
+- Admin access: set `ADMIN_EMAILS` (comma-separated) to the addresses allowed into `/admin`, then restart the API server (republish for the live app). Each admin signs up at `/sign-up` with a verified address. Unset means nobody has access.
+- New admin endpoints must live under `/api/admin`, which is where sign-in is enforced.
 
 ## Pointers
 
